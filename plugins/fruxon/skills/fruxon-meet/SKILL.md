@@ -86,8 +86,11 @@ fruxon records types list / get / validate / create / update / delete  # an Appl
 fruxon records upsert / list / get / count / sum / delete <type>  # its rows: --create-only, --where 'price<20', --group-by; off in some cells (404)
 fruxon records search <type> --query … [--where f=v] [--top-k N]  # a searchable SYNCED type, by meaning; records index status / publish <type> for its index
 fruxon records sync run / status / runs / confirm-deletes / dismiss-deletes <type>  # a SYNCED type's syncs; status shows the open hold, confirm-deletes needs --yes in agent mode
-fruxon assets create/list/get/wait/delete  # the indexed RAG assets an agent's assetConfig attaches
+fruxon assets create/list/get/wait/delete  # the indexed RAG assets an agent's assetConfig attaches; create --file takes an upload or a CreateAssetRequest body (--schema)
+fruxon assets list --application <app> [--ownership application|workspace]  # what an Application may use; every row names its owner
+fruxon assets consumers / move <a> --application <app> [--commit]  # what uses an asset; move previews the blockers until --commit
 fruxon assets replace-file <a> --file …  # new contents for an uploaded file, same id: agents using it read the new file
+fruxon assets sync <a> [--document <id>…] [--full --yes] [--wait]  # re-ingest what changed, failed or is missing (after PARTIAL/FAILED)
 fruxon assets search/documents/chunks <a>  # what the INDEX holds — distinct from the authored corpus below
 fruxon knowledge-bases list / get / create / update  # the authored, reviewable corpus behind a manual_knowledge asset
 fruxon knowledge-bases publish <kb>    # the step that makes authored knowledge findable; only PUBLISHED documents travel
@@ -163,7 +166,7 @@ fruxon capabilities list / create / update / delete  # consult-routing vocabular
 fruxon participants bind / roster <p> <agent> + fruxon agents roster <agent>  # consult wiring
 fruxon consult-pins list / create / delete  # deterministic capability→participant overrides
 fruxon guides list / show <id>         # this catalog — CLI playbooks
-fruxon skills list / show / create / update / delete  # product skills attached to agents
+fruxon skills list / show / add / create / update / delete / generate <integration>  # an integration's skill templates
 fruxon completion {bash|zsh|fish}      # shell completion script
 ```
 
@@ -204,8 +207,11 @@ Run `fruxon guides show <id>`:
 - **Guides** (`fruxon guides`) — local CLI-driver playbooks, shipped
   in the SDK wheel, no auth, no network. This file is one. They tell
   *you* (or an LLM) how to drive the CLI.
-- **Skills** (`fruxon skills`) — a Fruxon *product* feature. A skill
-  is a tenant-scoped resource (instructions + tools) that attaches to
-  an agent revision so the agent loads it at execution time. Lives
-  in the backend, browsable via `fruxon skills list`, authored with
-  `fruxon skills create` / `update`.
+- **Skills** — a Fruxon *product* feature. A skill (instructions +
+  tools) is part of an agent revision: a step's `skills` holds each one
+  whole, and the agent loads it on demand at execution time. Reusable
+  ones are kept as templates in an integration's catalog (`fruxon skills
+  list <integration>`, authored with `fruxon skills create` / `update`)
+  and copied into a draft — editing a template changes no agent. Some
+  integrations come with read-only templates Fruxon wrote (`author:
+  FRUXON`), ready to copy.

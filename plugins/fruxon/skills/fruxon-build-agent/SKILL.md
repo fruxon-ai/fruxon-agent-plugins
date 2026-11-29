@@ -100,6 +100,25 @@ revision from it.
      ingestion progress/history. To change an uploaded file's contents,
      `fruxon assets replace-file <id> --file ./new.md --yes --wait` keeps
      the id, so nothing needs re-attaching; don't delete and re-create.
+     When an ingestion ended `PARTIAL` or `FAILED` (or the source changed),
+     `fruxon assets sync <id> --wait` re-ingests what changed, failed or is
+     missing and reports what it did. `--full` rebuilds the whole index
+     (search has gaps meanwhile) and needs `--yes` in agent mode. A
+     knowledge base's backing asset is re-indexed by publishing the
+     knowledge base instead.
+   - An integration-sourced asset (a GitHub repo, a Drive folder) is a
+     `CreateAssetRequest` body: `fruxon assets create --schema`, then
+     `fruxon assets create --file ./asset.json --application <app> -o id`
+     with `config` (`sourceType` + `parameters`), `integrationConfigId` and
+     optionally `autoUpdate: {"strategy": "WEBHOOK"}`.
+   - An agent can only use an asset of its own Application or a
+     workspace-level one. `fruxon assets list --application <app>` shows
+     what it may use (the Application column is each asset's owner);
+     `fruxon assets consumers <id>` shows what uses an asset, and
+     `fruxon assets move <id> --application <app>` previews moving a
+     workspace-level asset in (`--commit` applies it). An asset that
+     already belongs to another Application can't move: create it again
+     in this one, starting from `fruxon assets get <id> -o json`.
    - `fruxon metrics list` — evaluation-metric ids for an LLM judge.
      `definition.judge.rubric.metrics[]` is a list of `{metricId, weight}`
      (note the `rubric` level); the `id` column is the `metricId`,
@@ -445,7 +464,13 @@ you write is an `AgentDraftPayload`:
   the base is published.
 - **`slots`** — the contacts this agent can reach (see "Contacts"
   below). Declaring one is half the job; it also has to be bound.
-- **`comment`** — the version note on the revision this becomes.
+- **`comment`** — the version note on the revision this becomes: **why**
+  the change was made, not what it changes. The revision's diff already
+  records what changed, and the version history shows it beside the note,
+  so restating it adds nothing. When you act for someone, their request
+  is usually the reason ("support wants replies short enough for SMS") —
+  say that. Optional: leave it out rather than invent a motive, and the
+  history shows the diff instead.
 
 ### Capability configs (all on `definition`)
 Each is off by default. `fruxon agents draft schema` is authoritative
@@ -464,7 +489,7 @@ for their fields — this is the map of what exists:
 | `outputContract` | Constrain the output to JSON / a JSON schema |
 | `dialogueProfile` | A second prompt + toolset for conversational runs |
 | `allowedSecretIds` | Which tenant secrets `{{secret.NAME}}` may expand |
-| `skills` | Instruction packs the agent loads on demand via `activate_skill` (`[{skillId}]`; author with `fruxon skills create`) |
+| `skills` | Instruction packs the agent loads on demand via `activate_skill` — whole definitions the revision owns (`[{id, description, instructions, tools, …}]`; see "Skills" below) |
 | `prefetch` | Up to 3 read-only tool calls made before the first model call of a conversation turn (see "Prefetch" below) |
 
 ### Escalation reaches a desk, not the agent
@@ -586,8 +611,32 @@ A skill is loaded only when the model decides its description applies, so
 anything that must hold on *every* run — red lines, routing, the order of
 tool calls — stays in `systemPrompt`. Move the long per-case detail (one
 procedure per team, say) into skills, and write each `description` as the
-condition for loading it. Skill content is read live, not pinned to the
-revision: `fruxon skills update` changes every agent using it on its next run.
+condition for loading it.
+
+The revision owns each skill whole — it is saved and versioned with the
+draft, and nothing is read from elsewhere at run time:
+
+```jsonc
+"skills": [
+  {
+    "id": "refund_procedure",          // ^[a-z][a-z0-9_]+$, unique in the step; what activate_skill takes
+    "displayName": "Refund procedure", // optional
+    "description": "Load when the customer asks for money back.",  // required; all the model sees up front
+    "instructions": "1. Look up the charge…",                     // markdown returned on activation
+    "tools": [                          // same shape as definition.tools
+      { "toolKey": { "integrationId": "stripe", "id": "create_refund" } }
+    ],
+    "resources": []
+  }
+]
+```
+
+There is no `skillId` reference: a step never points at a catalog entry. Hyphenated
+ids are refused. Save-time limits: 50 skills per step, 32,000 characters of
+instructions per skill and 256,000 per step. A skill that goes with an
+integration can be copied from that integration's catalog instead of written
+by hand — `fruxon skills list <integration>`; some integrations come with
+read-only skills Fruxon wrote (`--author fruxon`). See `fruxon-use-integrations`.
 
 ### Migrating an older body
 A body with `flow` / `steps` / `edges` is an older contract and the
@@ -1212,7 +1261,7 @@ top level** — there is no `create` wrapper, and no `flow`.
 
 ```jsonc
 {
-  "comment": "Initial: GitHub commit digest",
+  "comment": "The team wants a daily digest of merged PRs instead of reading GitHub",
   // The agent's declared inputs — TOP-LEVEL, not inside `definition`.
   // type is UPPER_SNAKE: STRING, INTEGER, FLOAT, BOOLEAN, OPTION,
   // JSON, STRING_ARRAY, TOOL, ASSET, DICTIONARY.

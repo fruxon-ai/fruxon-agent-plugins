@@ -93,6 +93,11 @@ You are now operating as a Fruxon integrations specialist.
   agent's Application, before adding it to the definition's
   `assetConfig.assetIds`. Use `fruxon assets list` / `get` for existing
   assets and `operations` to inspect ingestion progress.
+- `fruxon assets create --file ./asset.json --application <app>` — an asset
+  that reads through a connection (a repo, a folder): the body is a
+  `CreateAssetRequest` (`fruxon assets create --schema`) with `config`,
+  `integrationConfigId` (a connection of the same Application) and
+  optionally `autoUpdate: {"strategy": "WEBHOOK"}`.
 
 ## The two tool flavors
 Confirm which kind a tool is before placing it in the definition:
@@ -167,6 +172,43 @@ whose grant was revoked or expired — fails the first tool call with
 warns under *Integration accounts*, and `integrations configs list`
 marks the row unhealthy. Fix: `fruxon integrations connect
 <integration> --config <id>` mints the sign-in link.
+
+## Skills from an integration's catalog
+An integration can keep **skill templates** — a procedure plus the tools of
+that integration it needs ("issue a refund" under `stripe`). An agent never
+reads the catalog at run time: you copy a template into the draft and the
+revision owns the copy.
+
+**Some integrations come with skills Fruxon wrote** (Gmail, Jira, Slack,
+Rivhit, iCredit to start) — check for them before writing a procedure
+yourself. They are listed first with `author: FRUXON` (`fruxon skills list
+<integration> --author fruxon` shows only those) and are **read-only**:
+`fruxon skills update` / `delete` on one is refused (400, exit 12). The
+usual path is to copy one into the agent as below; if it needs to differ,
+edit the copy in the draft, or write your own skill under a new id.
+
+1. `fruxon skills list <integration>` — find one; `fruxon skills show
+   <integration> <skill> -o json` gives the full record, its `author` and
+   its `contentHash`.
+2. `fruxon skills add <integration> <skill> --agent <agent>` copies it into
+   the agent's server-side draft (not deployed): tools go on the slot the
+   agent already uses for that integration, or inherit its binding, and
+   `source` is recorded for you. `--pull` refreshes an existing copy to the
+   template's current version. Pull the draft again afterwards if you edit
+   it locally.
+
+By hand (in a local draft file you are about to push), step 2 is: add it to
+`definition.skills` with `id`, `displayName`, `description`, `instructions`
+and `resources` as the template has them, each tool key as a
+`{"toolKey": {...}}` entry (with `integrationConfigId` only to pin a slot),
+and `"source": {"integrationId", "skillId", "contentHash"}` — never read at
+run time; it is how a copy is known to be stale.
+
+A copy is out of date when its `source.contentHash` no longer equals the
+template's `contentHash` — `fruxon skills add … --pull` takes the change.
+Editing or deleting a template changes no agent. For a Fruxon skill the
+hash changes when Fruxon improves the guide, so a stale copy is how you
+learn there is a better version.
 
 ## Common pitfalls
 - Putting `web_search` in `definition.tools` instead of
