@@ -44,9 +44,9 @@ revision from it.
      `tenantConfigId` points at. None yet (the integration isn't
      connected)? `fruxon integrations connect <integration> --application
      <app>` creates the config in the agent's Application (only that
-     Application's agents can use it; a messaging installation such as
-     Slack or WhatsApp takes no `--application`: it belongs to the whole
-     workspace) and prints a link: give it to the user, who signs in to Fruxon
+     Application's agents can use it; every connection belongs to one
+     Application, a messaging one such as Slack or WhatsApp included)
+     and prints a link: give it to the user, who signs in to Fruxon
      and either types the credential (an API key, token, password, or a
      custom method's fields; Stripe, most REST APIs) on a Fruxon page, which tests it and publishes the config, or,
      for an OAuth integration (Gmail, Google Sheets…), signs in to the
@@ -57,7 +57,7 @@ revision from it.
      filled) and `url`; `--param name=value` sets a required connection
      setting such as a subdomain, `--config <id>` fills an existing config.
      A messaging channel is connected the same way. For WhatsApp,
-     `fruxon integrations connect whatsapp_cloud -o json`: the link's page
+     `fruxon integrations connect whatsapp_cloud --application <app> -o json`: the link's page
      runs Meta's signup instead of asking for a token (the user picks the
      number and sets its PIN; `pageNote` in the JSON says so), and
      publishes the config. Once the user says it is done, put the agent on
@@ -110,15 +110,17 @@ revision from it.
      `CreateAssetRequest` body: `fruxon assets create --schema`, then
      `fruxon assets create --file ./asset.json --application <app> -o id`
      with `config` (`sourceType` + `parameters`), `integrationConfigId` and
-     optionally `autoUpdate: {"strategy": "WEBHOOK"}`.
+     optionally `autoUpdate: {"strategy": "WEBHOOK"}`. A `.json` given to
+     `--file` that has no top-level `config` (or doesn't parse) is refused,
+     not uploaded; upload a JSON document with `--upload` instead.
+   - Every `create` takes `-o id` and prints the new id alone, so keep it
+     with `ID=$(fruxon … create … -o id)` rather than parsing `-o json`.
    - An agent can only use an asset of its own Application or a
      workspace-level one. `fruxon assets list --application <app>` shows
-     what it may use (the Application column is each asset's owner);
-     `fruxon assets consumers <id>` shows what uses an asset, and
-     `fruxon assets move <id> --application <app>` previews moving a
-     workspace-level asset in (`--commit` applies it). An asset that
-     already belongs to another Application can't move: create it again
-     in this one, starting from `fruxon assets get <id> -o json`.
+     what it may use (the Application column is each asset's owner).
+     An asset that belongs to another Application can't be used here:
+     create it again in this one, starting from
+     `fruxon assets get <id> -o json`.
    - `fruxon metrics list` — evaluation-metric ids for an LLM judge.
      `definition.judge.rubric.metrics[]` is a list of `{metricId, weight}`
      (note the `rubric` level); the `id` column is the `metricId`,
@@ -203,8 +205,14 @@ revision from it.
    (a control, the previous revision, an A/B variant), pass
    `--restore` so the draft you're about to ship is put back after the
    run; without `--restore` or `--yes` the CLI refuses in agent mode.
-7. **Publish**: `fruxon agents revisions create <agent> --file <agent>.draft.json --deploy`
-   mints the immutable revision and deploys it.
+7. **Publish**: `fruxon agents draft publish <agent> --yes` mints the
+   immutable revision from the draft you pushed, and deletes the draft. It
+   refuses local edits you haven't pushed, and answers 409 (exit 13) if the
+   draft moved on the server since your pull, so it never publishes over a
+   studio edit. Then `fruxon agents revisions deploy <agent> <N> --yes`
+   puts it live (an agent's first revision is live already).
+   `fruxon agents revisions create <agent> --file <agent>.draft.json --deploy`
+   does both in one call, but publishes the file with no version check.
 8. **Audit the wiring**: `fruxon agents check <agent>` — a deployed agent
    spans more than its definition. `draft validate` proves the body is
    sound; `check` proves the agent can actually *run*: it has a deployed
@@ -222,9 +230,9 @@ revision from it.
    on a hard failure (no revision); the rest are warnings. (`draft validate
    --online` also surfaces the `consult_unwired` / `approver_slot_undeclared`
    warnings pre-deploy.)
-9. **Clean up**: `fruxon agents draft discard <agent> --yes` drops the
-   working copy once it has been promoted to a revision. Offer it; run it
-   once the human agrees.
+9. **Clean up**: `draft publish` already deleted the draft. After
+   `revisions create`, `fruxon agents draft discard <agent> --yes` drops the
+   working copy it left behind. Offer it; run it once the human agrees.
 
 Iterate with `fruxon agents draft status` (local vs server sync
 state) and `draft undo` / `redo` / `reset` (server-side history).
@@ -268,7 +276,7 @@ fruxon agents revisions create <id> --file body.json --deploy # publish when hap
 without one (`400 … "An Application is required."`). Pass
 `--application <guid>` (from `fruxon applications list`) or set
 `networkId` in the body; with neither, the CLI fills the workspace's
-default Application when it has one.
+Application when it has only one.
 
 **`tags` is required** — send a non-empty array (`["untagged"]` if you
 have nothing better). The `create --schema` output currently marks it
@@ -284,7 +292,9 @@ so later `draft run` / `status` / `push` work without flags. Once a file
 is tracked, running a *different* file needs `--restore` (one-off) or
 `--yes` (keep it in the draft). When the body is good,
 `revisions create --deploy` mints the immutable revision and makes it
-live. (Heads-up: the **first** revision becomes current on create even
+live; with `-o json` it adds `deployed: true`, `currentRevision` and
+`alreadyLive` (true when no deploy call was needed) to the created
+revision, and a failed deploy exits non-zero. (Heads-up: the **first** revision becomes current on create even
 without `--deploy` — harmless until the agent is wired to a
 connector/trigger.)
 
@@ -427,7 +437,7 @@ defaults to `PRODUCTION` — the safe default for monitoring.
 Before minting a revision, score the draft head against a golden
 dataset:
 ```
-fruxon agents draft evaluate <agent> --list-datasets    # pick one
+fruxon agents datasets list <agent>                    # pick one
 fruxon agents draft evaluate <agent> --dataset <uuid>   # confirm + run
 ```
 **Expensive — every dataset sample runs the draft agent once** (LLM
@@ -491,6 +501,7 @@ for their fields — this is the map of what exists:
 | `allowedSecretIds` | Which tenant secrets `{{secret.NAME}}` may expand |
 | `skills` | Instruction packs the agent loads on demand via `activate_skill` — whole definitions the revision owns (`[{id, description, instructions, tools, …}]`; see "Skills" below) |
 | `prefetch` | Up to 3 read-only tool calls made before the first model call of a conversation turn (see "Prefetch" below) |
+| `records` | The Application's record types the agent may use, and how (`[{typeKey, operations, writeFields?, pins?, approveWrites?}]`; see "A conversational agent" below) |
 
 ### Escalation reaches a desk, not the agent
 `escalation.enabled` lets the agent hand a conversation to a person — and
@@ -849,6 +860,7 @@ without cutting a new one:
 
 ```
 fruxon agents slots bind <agent> ops_lead --participant <guid>  # one person
+fruxon agents slots bind <agent> ops_lead --me                  # yourself: no lookup by email
 fruxon agents slots bind <agent> ops_lead --role on_call        # whoever holds the roster role
 fruxon agents slots bind <agent> ops_lead --queue               # the operator queue
 ```
@@ -1328,3 +1340,51 @@ moves:
 
 `fruxon agents draft schema` prints every field of every config —
 read it rather than guessing shapes.
+
+### A conversational agent (chat, web widget, Telegram, WhatsApp, email)
+A chat or channel agent gets the person's message as the parameter
+`user_query`: every channel run fills it, and no other name. So declare
+it as a `STRING` and make it the whole `userPrompt`; the batch example
+above passes named inputs instead. `sessionConfig` keeps the
+conversation's earlier turns, and `records` lets the agent read and write
+the Application's record types:
+
+```jsonc
+{
+  "comment": "Customers ask about their orders in the chat; let the agent look them up",
+  "parametersMetadata": [
+    {"name": "user_query", "type": "STRING", "required": true,
+     "description": "What the person said"}
+  ],
+  "definition": {
+    "description": "Answers customers about products and their own orders.",
+    "provider": {"providerId": "<provider>", "model": "<discovered-model>"},
+    "systemPrompt": {"template": "You help the shop's customers. Look things up before you answer."},
+    "userPrompt": {"template": "{{param.user_query}}"},
+    "sessionConfig": {"enabled": true, "maxTurns": 20},
+    "records": [
+      // Read only: records_get / records_list / records_count tools.
+      {"typeKey": "product", "operations": ["GET", "LIST", "COUNT"]},
+      // Read and write. `pins` fills a field from the person the agent is
+      // answering, on every write, and filters every read to their rows;
+      // a pinned field is never in `writeFields`.
+      {"typeKey": "order", "operations": ["LIST", "CREATE", "UPDATE"],
+       "writeFields": ["items", "notes"],
+       "pins": {"customer_email": "{{sender.email}}"}}
+    ]
+  }
+}
+```
+
+Each `typeKey` is a record type of the agent's own Application
+(`fruxon records types list`). `operations`: `GET`, `LIST`, `COUNT` and
+`SEARCH` (a searchable type only) read; `CREATE` and `UPDATE` write an
+`AUTHORED` type and need `writeFields`; `DELETE` only a `PERSON`-scoped
+type, whose rows each belong to the person the agent answers. A pin
+value is one sender placeholder: `{{sender.id}}`, `{{sender.email}}`,
+`{{sender.address.<provider>}}` or `{{sender.account.<provider>}}`; a run
+with no proven sender reads and writes nothing through that binding.
+`approveWrites: true` asks a person before each write (who: the
+definition's `recordsApproval`). Publishing checks each type exists and
+that you may read it, and write it when the agent writes. A draft run
+writes nothing.

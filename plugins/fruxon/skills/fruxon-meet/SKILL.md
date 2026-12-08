@@ -50,7 +50,8 @@ fruxon agents schema <agent>           # typed parameter metadata
 fruxon agents validate <agent> -p k=v  # pre-flight a payload (no execution)
 fruxon agents revisions create [--deploy] / deploy / get [--as-draft]
 fruxon agents revisions list / deploys <agent>  # which revisions exist, which is live (★), who deployed what
-fruxon agents draft pull / push / status / run / evaluate / undo / redo / reset / discard
+fruxon agents draft pull / push / status / run / evaluate / publish / undo / redo / reset / discard
+fruxon agents datasets list <agent>    # the evaluation datasets `draft evaluate --dataset` takes
 fruxon agents draft schema             # the draft-body (AgentDraftPayload) JSON Schema — author against it
 fruxon agents draft validate <id>      # lint the definition locally, before push
 fruxon agents draft run <id> -p key=value  # execute the draft (CLI's one run surface)
@@ -59,12 +60,12 @@ fruxon agents delete <agent> --yes     # disable now, purge after 7 days; undo w
 fruxon agents check <agent>            # audit a deployed agent is wired to run end-to-end (trigger/roster/contacts/refs)
 fruxon agents slots list/bind/unbind <agent>  # contacts — the humans notify/ask/escalate reach
 fruxon agents executions list <agent>  # past executions, newest-first (find a record id)
-fruxon agents executions get|trace|result <agent> <record-id>  # one execution: summary | steps | output
+fruxon agents executions get|trace|result|tree [<agent>] <record-id>  # one execution: summary | steps | output | spawn tree
 fruxon agents topics list <agent>      # the agent's conversation threads (--state/--participant)
 fruxon agents topics messages <agent> <topic>  # the actual transcript of one conversation
 fruxon agents topics origin <agent> <topic>    # why it was opened — the main-conversation turn behind it
 fruxon agents topics sessions <agent> <topic>  # its episodes — why each one ended
-fruxon agents inbox <agent>            # what the agent is paying attention to (focal/home topics)
+fruxon agents inbox <agent>            # the agent's conversations, one row per participant
 fruxon agents voice-calls list|get <agent> [<call-id>]  # Talk calls: what was said, replied, and heard
 fruxon agents approvals list <agent>   # pending human-in-the-loop approvals a run is blocked on
 fruxon agents approvals respond <agent> <id> --approve|--reject  # answer the gate (needs --yes in agent mode)
@@ -77,6 +78,7 @@ fruxon agents sandbox test <file|dir>  # run scenario e2e tests of an agent (exi
 fruxon integrations list / create
 fruxon integrations delete custom_<slug> --yes  # a custom integration + its tools; its configs must be deleted first (configs delete)
 fruxon integrations connect <integration> --application <app>  # create a config in an Application + mint a link a human types an API key / token / password in, or signs in to (OAuth)
+fruxon integrations link-status <integration> <config> <request>  # has the human filled it yet (--wait to block)
 fruxon integrations authorize <integration>  # the same, for an integration's OAuth method only
 fruxon integrations events <integration>  # event types (+ payload paths) an integration can fire an agent on
 fruxon integrations configs list / get / update / publish / delete <integration>  # saved credentials; update edits the draft, publish makes it live
@@ -84,11 +86,12 @@ fruxon integrations configs create <integration> --simulated --application <app>
 fruxon tools list <integration> / create
 fruxon records types list / get / validate / create / update / delete  # an Application's typed tables; validate checks a definition with no request
 fruxon records upsert / list / get / count / sum / delete <type>  # its rows: --create-only, --where 'price<20', --group-by; off in some cells (404)
+fruxon storage upload -f notes.pdf --application <app> -o link  # a file for a record's fruxon.file field: --set file=<link>; it must be that Application's file
+fruxon records erase-owner <contact-id> --yes      # a PERSON type's rows are per contact: --owner on upsert/list/count/sum
 fruxon records search <type> --query … [--where f=v] [--top-k N]  # a searchable SYNCED type, by meaning; records index status / publish <type> for its index
 fruxon records sync run / status / runs / confirm-deletes / dismiss-deletes <type>  # a SYNCED type's syncs; status shows the open hold, confirm-deletes needs --yes in agent mode
 fruxon assets create/list/get/wait/delete  # the indexed RAG assets an agent's assetConfig attaches; create --file takes an upload or a CreateAssetRequest body (--schema)
 fruxon assets list --application <app> [--ownership application|workspace]  # what an Application may use; every row names its owner
-fruxon assets consumers / move <a> --application <app> [--commit]  # what uses an asset; move previews the blockers until --commit
 fruxon assets replace-file <a> --file …  # new contents for an uploaded file, same id: agents using it read the new file
 fruxon assets sync <a> [--document <id>…] [--full --yes] [--wait]  # re-ingest what changed, failed or is missing (after PARTIAL/FAILED)
 fruxon assets search/documents/chunks <a>  # what the INDEX holds — distinct from the authored corpus below
@@ -124,6 +127,7 @@ fruxon metrics list                    # evaluation-metric ids for an LLM judge 
 fruxon triggers list / create / bind / fire  # autonomy: fire agents on schedule/event/webhook (write surface)
 fruxon triggers create --webhook --agent <a> --map email=payload.email  # an outside system POSTs events; its token is issued in the console only (a token cannot mint one)
 fruxon triggers events <t> [--source webhook]  # every attempt to fire it: source, outcome, delivery id, why it fired nothing
+fruxon triggers bind <t> <agent> --acts-for target  # runs act for the person the event names, with their own account
 fruxon triggers preview-shape / test-source <t>  # dry-run a work shape: what each stage sends, what the door lists (--count for how much, startFrom for the first after:, FILTERED for what door.skipWhen drops, and each record as door.projection will store it)
 fruxon applications ledgers <app>      # every automation in an app at once: finished (30d), waiting, open questions, stuck — find which <t> to open
 fruxon triggers ledger funnel / items / cursor <t>  # the work items an automation admitted, what it extracted, what it cost
@@ -159,13 +163,16 @@ fruxon applications entry-points connect/attach/move/disconnect <app>  # wire a 
 fruxon applications entry-points get <entry-point>  # one doorway; the Application is optional for a claimed address
 fruxon applications entry-points update <app> <ep> --unknown-senders PROVISION  # how this channel treats strangers
 fruxon applications update <app> --unknown-senders PROVISION  # the Application-wide default
+fruxon applications overview get / set <app> --file f.json  # the Overview's pinned record views (≤3) and named outcomes (≤4); set replaces all
 fruxon access-requests list / approve / reject  # senders a REQUEST_ACCESS channel is holding (no answer until approved)
 fruxon integrations configs webhook generate|rotate|apply|inspect|remove <integration> <config>  # the provider webhook (Telegram)
 fruxon environments list / get / create / update / archive  # end-customer environments (slugs runs attribute to)
 fruxon capabilities list / create / update / delete  # consult-routing vocabulary
 fruxon participants bind / roster <p> <agent> + fruxon agents roster <agent>  # consult wiring
 fruxon consult-pins list / create / delete  # deterministic capability→participant overrides
+fruxon dashboards list / get / create / update / evaluate [--file] / generate --application <app>  # widgets over records, automations' work ledgers, runs and spend
 fruxon guides list / show <id>         # this catalog — CLI playbooks
+fruxon init [--agent <id>]             # write the Fruxon block into this repo's AGENTS.md (offline)
 fruxon skills list / show / add / create / update / delete / generate <integration>  # an integration's skill templates
 fruxon completion {bash|zsh|fish}      # shell completion script
 ```
@@ -200,6 +207,10 @@ Run `fruxon guides show <id>`:
   into an agent.
 - **fruxon-debug-trace** — working out why a run did what it did,
   from its execution trace.
+- **fruxon-build-dashboard** — an Application's dashboards: the widget
+  and source reference (records, an automation's work ledger by stage,
+  reason or data value, runs and spend), and the preview-before-create
+  loop with `fruxon dashboards evaluate --file`.
 - **sandbox-scenarios** — the file format `agents sandbox test` runs:
   setup, steps, responders, assertions, and which revision to run.
 

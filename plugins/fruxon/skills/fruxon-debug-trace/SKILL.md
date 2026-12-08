@@ -123,6 +123,14 @@ Statuses, mirroring the backend's `AgentExecutionRecordStatus`:
   agent's (`fruxon agents budget list <agent>`) or, for a run with an
   `automationId`, the automation's own (`fruxon triggers budget list
   <automationId>`).
+- **A refused trigger run or channel message is usually held, not lost.**
+  Fruxon keeps it for a week: `fruxon agents executions held <agent>`
+  lists them (reason, source, release key). Once the limit allows,
+  `fruxon agents executions release <agent> --all --yes` runs them
+  (`--newest-per-key` runs only the latest of each pull request or
+  conversation); `discard` drops them. A budget raise answers with the
+  held count too, and `agents budget set --release-held` runs them in
+  the same step.
 - `--origin` defaults to `PRODUCTION`. Your own `agents draft run`
   invocations, and every `agents sandbox turn` / `fire` / `fork --send`,
   are `TEST`-origin and are invisible until you ask.
@@ -170,10 +178,14 @@ that step's result (see §5).
 
 | Command | Answers |
 |---|---|
-| `executions get <agent> <id>` | status, timing, cost, tokens |
-| `executions trace <agent> <id>` | what ran, in what order, what broke |
-| `executions result <agent> <id>` | the run's inputs and final output |
-| `executions tree <agent> <id>` | every run in the spawn tree, and what the whole request cost |
+| `executions get [<agent>] <id>` | status, timing, cost, tokens |
+| `executions trace [<agent>] <id>` | what ran, in what order, what broke |
+| `executions result [<agent>] <id>` | the run's inputs and final output |
+| `executions tree [<agent>] <id>` | every run in the spawn tree, and what the whole request cost |
+
+The execution id alone is enough: the command looks up the agent that ran
+it (one extra request; `get` makes none). A server older than that lookup
+answers 404 — pass the agent too and it works everywhere.
 
 Each maps to one endpoint. `get` is deliberately thin — it will not tell
 you a run is blocked on a named person; only `trace` carries that.
@@ -380,6 +392,14 @@ parameters and result beneath its line in the tree, truncated:
 fruxon agents executions trace <agent> <id> --show-io
 ```
 
+Without it, a tool step that succeeded and returned nothing — an empty
+list, or an envelope whose every field is empty (`{"items": [],
+"nextPageToken": null}`) — still says so on its line: `empty result`.
+"The lookup found nothing" is often the whole explanation of the agent's
+next move, so scan for it before opening the results. A step with no
+`result` envelope at all is not marked: that says nothing about what came
+back.
+
 Whole results, unabridged, in JSON:
 
 ```
@@ -524,7 +544,12 @@ A step's output is rarely the mystery. The mystery is the state it read.
   filter condition that dropped it; a WEBHOOK row that FAILED carries why
   the posted body could not fill the mappings (and fired nothing). No row
   at all for a webhook trigger means the call never reached it — a wrong
-  or missing token is a 404 to the caller and leaves nothing here.
+  or missing token is a 404 to the caller and leaves nothing here. A
+  binding that acts for a person (`actsFor` on the binding) writes a row
+  per person: NOBODY_CONNECTED means that person (`actsForHandle`) has
+  not connected their own account to the agent's connection, so nothing
+  ran for them; NOBODY_IN_ROLE means the event named nobody in the role
+  (a review requested of a team, not a person). Neither is a failure.
 - **A ledger automation's state is the item, not memory.** When the run's
   trigger type is `LEDGER_ITEM`, the durable state is the work item the
   sweep claimed — so the question "what did this run know?" is answered by
@@ -877,6 +902,15 @@ absence on a session that opened moments after a handoff resolved is the
 agent going in with nothing. The seed's prose is deliberately not on the
 wire: read `sourceTopicId` with `topics get` for the redacted outcome the
 agent was actually shown.
+
+**A conversation whose participant was deleted is still there.** Deleting a
+participant removes its row for good but leaves its topics and inbox, so the
+console lists the conversation under "Unknown participant" and
+`fruxon participants get <id>` answers 404. `fruxon agents inbox <agent>`
+marks those rows `deleted` (`participantDeleted: true` in JSON), `--deleted`
+lists only them, and `fruxon agents topics list <agent> --participant <id>`
+reads them as usual. There is no command that deletes a conversation; the
+workspace's data retention is what removes them.
 
 Two shapes to check while you are here. **A session still `RUNNING` on a
 `RESOLVED` topic is usually the healthy shape, not a strand.** Resolving a

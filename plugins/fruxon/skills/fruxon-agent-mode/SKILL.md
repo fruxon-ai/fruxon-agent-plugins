@@ -182,6 +182,7 @@ deleting, spending, or messaging anyone. If they say no, leave it.
 | `knowledge-bases withdraw-notice` | Agents stop being given the notice on their next turn, and each conversation that was given it is told there that it ended. A notice that already ended is reported and nothing is sent. |
 | `knowledge-bases review-approve` / `review-reject` | With auto-publish on, an approval reaches agents within minutes. |
 | `knowledge-bases archive` / `delete` / `apply` / `delete-document` / `correct`, `knowledge-bases source sync` / `resume` / `fork` / `delete` | What changes. `delete` and `delete-document` cannot be undone; `archive` is the reversible path for a base. |
+| `records erase-owner` | It erases every record the contact owns of every `PERSON` type in the Application, deleted ones and their history included, for good. Count first: `records count <type> --owner <id>` per `PERSON` type. |
 | `records sync confirm-deletes` | It deletes the rows a sync's delete guard held back; the refusal names how many (`heldDeletableNow`). Show them first (`records sync status <type> -o json`, `records list <type> --held`); `records sync dismiss-deletes` keeps them and needs no `--yes`. |
 
 ## Workspaces — one key each, named per command
@@ -249,6 +250,18 @@ group. Read it once and you're fluent. The document is versioned via
 `schema_version` at the top — if you parse it, pin to the major you
 saw. After an exit `2` (usage error), re-read the command's entry in
 `describe` rather than guessing another flag.
+
+### Leaving the repo knowing Fruxon — `fruxon init`
+
+When you work in a git repository whose agents run on Fruxon, the bare
+`fruxon` manifest lists `"init": "fruxon init"` under `next` if the repo's
+`AGENTS.md` has no current Fruxon block. Offer it to the human: it writes a
+short block (workspace, the repo's agents, where to start) into `AGENTS.md`
+and an `@AGENTS.md` line into `CLAUDE.md`, so the next agent that opens the
+repo starts out knowing to use this CLI. It edits files in their repo, so
+ask first; `fruxon init --dry-run` shows the diff. Name the agents with
+`--agent <id>` (repeatable). Text outside the block's markers is never
+touched. Leave committing to the human.
 
 ## Output shapes
 

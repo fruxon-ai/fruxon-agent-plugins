@@ -1,0 +1,393 @@
+---
+name: fruxon-build-dashboard
+displayName: Build a Fruxon Dashboard
+description: >
+  Build, read and change an Application's dashboards via the CLI: learn
+  the Application's record types and automations, write a dashboard from
+  the closed widget list, preview its numbers without saving, then keep
+  it. Also covers reading what a dashboard shows and having a model draft
+  one. Load when the user asks for a dashboard, a KPI, "how is this app
+  doing", or to explain the numbers on one.
+---
+
+You are now building or reading a Fruxon dashboard.
+
+A dashboard belongs to one **Application** and shows numbers about the
+work its agents do: the records they keep, the items their automations
+take in and finish, what the runs cost. It is a short list of widgets,
+each one of a **closed set of kinds**, each reading one of a **closed set
+of sources**. There is no query language and no free-form SQL: if a
+number cannot be said with the pieces below, a dashboard cannot show it.
+
+Nothing a dashboard shows is stored on it. Every view runs its widgets
+again, **as the person viewing**: a widget over a record type they may
+not read comes back `FORBIDDEN` for them while it works for the owner.
+
+> Dashboards read records, so they are off where records are off: every
+> `fruxon dashboards` command answers `404` there, the same as
+> `fruxon records`.
+>
+> **`--yes` is the human's confirmation, not yours.** `fruxon dashboards
+> delete` asks first; tell the human what it removes and add `--yes` only
+> once they agree (`fruxon-agent-mode`, "Interactive guards").
+
+## Workflow
+
+1. **Find the Application.** Every command takes `--application <id>`;
+   without it the CLI uses the workspace's default one.
+
+   ```bash
+   fruxon applications list
+   fruxon dashboards list --application <app>
+   ```
+
+   An Application holds at most **10** dashboards.
+
+2. **Learn what it can show.** A widget may only name record types,
+   fields, options and automations that exist, spelled exactly.
+
+   ```bash
+   fruxon records types list --application <app> -o json
+   fruxon records types get <type> --application <app> -o json   # fields, kinds, options
+   fruxon triggers list -o json                                   # automations: a LEDGER source's triggerId
+   ```
+
+   From a type, note each field's `key`, `kind` and `options`. `groupBy`
+   takes a `CHOICE`, `YES_NO` or `TEXT` field; `sumField` a `NUMBER`
+   field; a `REACHED` event a `CHOICE` or `YES_NO` field and one of its
+   options. A **sensitive** field can never be grouped, summed or
+   filtered on.
+
+3. **Write the body** to a file (the reference is below):
+
+   ```json
+   {
+     "name": "Partners",
+     "range": "THIS_MONTH",
+     "widgets": [
+       { "kind": "NUMBER", "title": "Signed this month", "width": 4,
+         "source": { "kind": "RECORD_EVENTS", "typeKey": "partner", "event": "REACHED",
+                     "field": "stage", "value": "Signed" } },
+       { "kind": "GOAL", "title": "Toward 8 a month", "width": 4,
+         "goal": { "count": 8, "period": "MONTH" },
+         "source": { "kind": "RECORD_EVENTS", "typeKey": "partner", "event": "REACHED",
+                     "field": "stage", "value": "Signed" } },
+       { "kind": "BREAKDOWN", "title": "By stage", "width": 6, "chart": "DONUT",
+         "source": { "kind": "RECORDS", "typeKey": "partner", "groupBy": "stage" } },
+       { "kind": "RECORD_LIST", "title": "Biggest open deals", "width": 12,
+         "source": { "kind": "RECORDS", "typeKey": "partner", "where": ["stage!=Signed"],
+                     "orderBy": "value desc", "limit": 10, "fields": ["name", "stage", "value"] } }
+     ]
+   }
+   ```
+
+4. **Preview it.** This runs every widget against the real data and
+   stores nothing. Fix what it reports and run it again.
+
+   ```bash
+   fruxon dashboards evaluate --file dashboard.json --application <app> -o json
+   ```
+
+   The CLI checks the body's shape before any request (unknown keys,
+   values outside a closed list, limits) and lists every problem at once.
+   The server then checks the widgets against the Application and answers
+   `400 dashboard_invalid` naming the first one that does not fit.
+
+5. **Keep it.**
+
+   ```bash
+   fruxon dashboards create --file dashboard.json --application <app> -o id
+   fruxon dashboards create --file dashboard.json --application <app> --default   # the one the console opens
+   ```
+
+6. **Change it later.** `update` reads the dashboard, merges what you
+   pass and writes it back; `--replace` sends the file as the whole
+   dashboard.
+
+   ```bash
+   fruxon dashboards get <dashboard> --application <app> -o json > dashboard.json
+   # edit dashboard.json; it is sent back as it is (id and timestamps are dropped)
+   fruxon dashboards update <dashboard> --file dashboard.json --replace --application <app>
+   fruxon dashboards update <dashboard> --name "Partners (weekly)" --range THIS_WEEK --application <app>
+   ```
+
+   `widgets` is a list, so a merge replaces it whole: to change one
+   widget, send the whole list. Keep the `id` of each widget you keep.
+
+## Reading a dashboard
+
+```bash
+fruxon dashboards get <dashboard> --application <app>          # its widgets: kind, source, width
+fruxon dashboards evaluate <dashboard> --application <app>      # their numbers, over its own range
+fruxon dashboards evaluate <dashboard> --range LAST90_DAYS --application <app> -o json
+fruxon dashboards evaluate <dashboard> --from 2026-11-01 --to 2026-12-01 --application <app> -o json
+```
+
+`evaluate -o json` answers:
+
+```json
+{ "range": "THIS_MONTH", "from": 1764547200000, "to": 1765843200000,
+  "widgets": { "<widget id>": { "status": "OK", "data": { ... } } } }
+```
+
+`from` / `to` are Unix milliseconds, `to` exclusive. A widget the range
+does not move says what it covers instead in `period`: `NOW` (a RECORDS
+source without `dateField`; a LEDGER BREAKDOWN without a `metric`; a
+LEDGER's items as they stand) or
+`THIS_WEEK` / `THIS_MONTH` (a GOAL). Each widget's `status`:
+
+| Status | Meaning | What to do |
+|--------|---------|------------|
+| `OK` | `data` holds its numbers | — |
+| `FORBIDDEN` | the viewer may not read what it reads (a type's read role, or a scope) | nothing is wrong with the widget; someone else sees it |
+| `STALE` | it no longer fits the Application: a type, field, option or automation it names is gone | `reason` says what; fix or remove the widget |
+| `ERROR` | it failed this time | `reason`; evaluate again |
+
+`data` takes one shape per kind. Every number carries a `unit`: `COUNT`,
+`USD`, `HOURS`, `RATIO`, `DURATION_MS` or `CREDITS`.
+
+| Kind | `data` |
+|------|--------|
+| NUMBER | `value`, `unit`, `count`, `previous` (the same length of time just before), `series` |
+| BREAKDOWN | `groups[]` (`value`, `label`, `count`, `sum`), `truncated`, `count`, `sum`, `unit` (usage by agent only); a ledger stage's `label` is its display name, a missing data value is `null`, an object or list is `{}`; an agent's `value` is its id and `label` its name |
+| TREND | `bucketMs`, `unit`, `buckets[]` (`from`, `to`, `count`) |
+| GOAL | `count`, `goal`, `period`, `from`, `to` (the week or month, not the dashboard's range) |
+| RECORD_LIST | `fields`, `records[]` (`id`, `key`, `fields`, `masked`), `totalCount` |
+| FUNNEL | `steps[]` (`key`, `label`, `count`); a stage step adds `open`, `finished`, `setAside`, `dead`; a records funnel's first step is `records` and each value step adds `open` (the records holding that value now) |
+| ITEM_LIST | `fields`, `items[]` (`id`, `itemKey`, `label`, `stageId`, `stageLabel`, `status`, `admittedAt`, `fields`), `totalCount` |
+| SCORECARD | `rows[]`, each a NUMBER's result |
+
+A RECORD_LIST masks the fields the viewer may not see (`masked` names
+them); it never leaves the row out.
+
+## The reference
+
+### Dashboard
+
+| Key | |
+|-----|--|
+| `name` | required, at most 80 characters |
+| `description` | at most 500 |
+| `range` | `LAST7_DAYS`, `LAST30_DAYS` (default), `LAST90_DAYS`, `THIS_WEEK`, `THIS_MONTH` |
+| `isDefault` | the one the console opens; one per Application |
+| `widgets` | at most 12, shown in order |
+
+### Widget
+
+| Key | |
+|-----|--|
+| `id` | optional; kept across edits so links and order survive |
+| `kind` | one of the kinds below |
+| `title` | at most 120 characters, in the user's language |
+| `width` | `3`, `4`, `6`, `8`, `9` or `12` columns of a 12-column grid; 8 + 4 and 9 + 3 share a row |
+| `source` | what it reads (not on SCORECARD or TEXT) |
+| `chart` | BREAKDOWN: `BAR` or `DONUT`; SCORECARD: `TILES` draws its rows side by side, a strip of headline numbers in one card |
+| `goal` | GOAL only: `{ "count": 1–1000000, "period": "WEEK" \| "MONTH" }` |
+| `text` | TEXT only, at most 2000 characters |
+| `good` | NUMBER only: `UP` or `DOWN`, which way is better when it is not the obvious one |
+| `markDeploys` | TREND only: `true` adds `markers` (each `{ at, agentId, agentName, revision }`), the successful deploys of the Application's agents in the range. Needs `revisions:read`; without it the trend comes back unmarked |
+| `rows` | SCORECARD only, 1–8 of `{ "title", "source", "target"?, "good"? }`; `source` is any a NUMBER reads, `target` in the row's own unit |
+
+### Kinds
+
+| Kind | Shows | Reads |
+|------|-------|-------|
+| `NUMBER` | one number over the range, beside the period before it | RECORDS, RECORD_EVENTS, LEDGER, AGENT_USAGE, WORK_COVERED, COST_PER_OUTCOME |
+| `BREAKDOWN` | a count or sum per group | RECORDS with `groupBy`, LEDGER with `groupBy`, or AGENT_USAGE with `"groupBy": "agent"` |
+| `TREND` | a count per day across the range (a median, or `percentile`, for CYCLE_TIME and ANSWER_TIME); a LEDGER trend may `splitBy` stage | RECORD_EVENTS, LEDGER, AGENT_USAGE |
+| `GOAL` | progress this week or month toward `goal` | RECORD_EVENTS, LEDGER |
+| `RECORD_LIST` | a short table of records | RECORDS |
+| `FUNNEL` | of the items an automation took in during the range, how many reached each stage (a terminal stage counts the items that landed there), and finished; each stage step also says how many of them are there now `open`, `finished`, `setAside` or `dead`. Or, of the records a RECORDS source counts, how many got as far as each value of a choice field | LEDGER with only `triggerId`, or RECORDS with `field` and `steps`? |
+| `SCORECARD` | headline numbers, each against its target | `rows`, no source |
+| `ITEM_LIST` | an automation's newest items, each opening the item; not in a workspace that protects its data | LEDGER, no `metric` |
+| `TEXT` | a note | `text`, no source |
+
+### Sources
+
+A source takes only the keys listed for it.
+
+- **RECORDS** — the records, as they are now or as of the range.
+  `{ "kind": "RECORDS", "typeKey", "where"?, "groupBy"?, "sumField"?, "orderBy"?, "limit"?, "fields"?, "dateField"?, "field"?, "steps"? }`
+  - `dateField`: what the range applies to. `"createdAt"` counts or lists only the records created in
+    the range; a `DATE` field's key, only the records dated in it. Left out, the widget reads every
+    record as it stands now, and the range does not move it. Set `"createdAt"` for what came in over a
+    period (new requests, issues this month); leave it out for what stands now (open requests, the backlog).
+  - `where`: a list of filters, all of which must hold: `field=value`, `!=`, `>`, `>=`, `<`, `<=`, or
+    `field:empty` / `field:not_empty`, on the type's field keys.
+  - `groupBy`: BREAKDOWN only, and required there.
+  - `sumField`: NUMBER or BREAKDOWN; sums that NUMBER field instead of counting.
+  - `orderBy` (`"value desc"`), `limit` (1–25, default 10), `fields` (at most 10): RECORD_LIST only.
+  - `field`, `steps`: FUNNEL only, and `field` is required there. `field` is a `CHOICE` field (not
+    sensitive); `steps` is 2–10 of its options in funnel order. Left out, the steps are all its options in
+    their order, which needs 2 to 10 of them. A record counts at every step up to the furthest it ever
+    reached, read from its value and its change log, so the steps only fall. A value left out of `steps`
+    (Lost) is an exit: a record that ended there counts as far as it got first. A choice field takes no
+    new option once created, so list every stage, exits too, when the type is made.
+    `{ "kind": "FUNNEL", "title": "How far deals got", "width": 6, "source": { "kind": "RECORDS", "typeKey": "deal", "field": "stage", "steps": ["new", "qualified", "proposal", "won"] } }`
+- **RECORD_EVENTS** — things that happened to records during the range.
+  `{ "kind": "RECORD_EVENTS", "typeKey", "event": "CREATED" }`, or
+  `{ "kind": "RECORD_EVENTS", "typeKey", "event": "REACHED", "field", "value" }`
+  (`value` is one of the field's options, or `"true"` / `"false"` for YES_NO).
+  Either may set `minutesSaved` (1–2400): the minutes of human work one
+  occurrence stands for. Set it only when the user says how long the work takes.
+- **LEDGER** — an automation's items. `{ "kind": "LEDGER", "triggerId", "metric", "stage"?, "percentile"?, "splitBy"? }`
+  - `metric`: `ADMITTED`, `FINISHED`, `SET_ASIDE`, `DEAD`.
+  - `CYCLE_TIME` (NUMBER or TREND): the median time to finish an item; `percentile` (50–99) reads
+    another, such as `90` for the slow tail.
+  - `STUCK` (NUMBER only): open items longer than `stuckAfterHours` (1–720, required) in one stage.
+  - The questions the automation put to people (an ask stage's forms), each narrowed by `stage` to the
+    questions asked there:
+    - `FORMS_OPEN` (NUMBER only): questions waiting for an answer now.
+    - `ANSWER_TIME` (NUMBER or TREND): the median time from asking to the answer, of the questions answered
+      in the range; takes `percentile` as `CYCLE_TIME` does.
+    - `FORMS_UNANSWERED` (NUMBER or TREND): questions that expired or were cancelled unanswered in the range.
+      A question cancelled before it was sent does not count.
+  - `splitBy: "stage"` (TREND of `FINISHED`, `SET_ASIDE` or `DEAD`): `series`, one per stage the items moved
+    from (for `FINISHED`, the stage they finished from; at most 8, the rest summed as `other`); `buckets` stay
+    the total. Not with `stage`.
+  - A NUMBER may give `statuses` (`READY`, `CLAIMED`, `WAITING`, `FAILED`) instead of a metric: the items waiting there now.
+  - An ITEM_LIST takes no metric: `stage`?, `statuses`? (any item status, `DONE`, `IGNORED` and `DEAD` too),
+    `fields`? (at most 10 `data.<key>` paths, the values shown per item) and `limit` (1–25, default 10). It shows
+    the items as they stand now, newest first.
+  - `stage`: one stage id of the automation's work shape (`fruxon triggers get <t>`). A move counts at the
+    stage the item was at when it moved, so `FINISHED` counts the stage it finished from: the last process
+    stage it worked in, not the Done stage it lands on. With items that pass `file` and land at the Done
+    stage `filed`, `FINISHED` + `"stage": "file"` is the items filed; `"stage": "filed"` counts nothing. To
+    count what sits at a Done stage, group by `"stage"` without a metric, or list it (ITEM_LIST with
+    `"stage": "filed"`). It narrows `FINISHED` / `SET_ASIDE` / `DEAD`, `CYCLE_TIME` (items that finished from there, as `FINISHED` counts them), `STUCK` and
+    `statuses` (items now there). Not with `ADMITTED` (every item is admitted at the first stage) or a FUNNEL.
+  - A BREAKDOWN gives `groupBy`, and an optional `metric` to count the moves over the range instead of the
+    items as they stand now:
+
+    | `groupBy` | Without `metric` (`NOW`) | `metric` over the range |
+    |-----------|--------------------------|-------------------------|
+    | `"status"` | items per status | — |
+    | `"stage"` | items per stage, Done stages included | `FINISHED`, `SET_ASIDE`, `DEAD`: per stage they moved from |
+    | `"ignoreReason"` | items set aside, per reason | `SET_ASIDE` |
+    | `"data.<key>[.<key>…]"` | items per value of that data key (≤5 keys deep) | `ADMITTED`, `FINISHED`, `SET_ASIDE`, `DEAD` |
+
+    A reason shaped `token:rest` counts under `token`, so every `duplicate_of:<id>` is one `duplicate_of`
+    group. A data value counts as stored: an object or list is one `{}` group, a missing one `null`. At
+    most 25 groups come back, largest first, with `truncated`. Any grouping but `stage` may take `stage`.
+  - GOAL takes only `ADMITTED`, `FINISHED`, `SET_ASIDE` and `DEAD`.
+- **AGENT_USAGE** — the Application's runs.
+  `{ "kind": "AGENT_USAGE", "metric": "RUNS" | "FAILED_RUNS" | "COST_USD" | "CREDITS" }`. `CREDITS` is what
+  the production work drew, as the Overview quotes it (a review's charge included). A BREAKDOWN gives
+  `"groupBy": "agent"`: per agent, runs and failed runs as `count`, spend and credits as `sum` with the
+  agent's runs as `count`. An agent's own credits leave out review charges, so they can add up to a little
+  less than the Application's `CREDITS` number. Needs `executions:read`.
+- **WORK_COVERED** — the human work the agents covered, from the
+  `minutesSaved` on the dashboard's RECORD_EVENTS widgets or rows.
+  `{ "kind": "WORK_COVERED", "metric"?: "HOURS" | "VALUE_USD" | "ROI" }`.
+  `HOURS` is the default; `VALUE_USD` and `ROI` (that value over the
+  spend) need `hourlyValueUsd` (1–10000), what an hour of the work is
+  worth. NUMBER only, and only on a dashboard that sets `minutesSaved`
+  somewhere.
+- **COST_PER_OUTCOME** — spend per outcome. NUMBER only.
+  `{ "kind": "COST_PER_OUTCOME", "triggerId", "stage"? }` (per finished item; with `stage`, per item finished from there), or
+  `{ "kind": "COST_PER_OUTCOME", "typeKey", "event", "field"?, "value"? }` (per record event, as RECORD_EVENTS).
+
+### Example: a ledger with an ask stage and two ends
+
+An intake automation whose items pass `inbox` → `ask` (a form to a person) → `file`, and land at the
+Done stage `filed`, or at `needs_review` when the person flags one at `ask`; some are set aside as
+duplicates. A finish counts at the stage it finished from (`file` or `ask`), so the finished widgets
+narrow to `file`, and "Where items are now" groups without a metric to show the Done stages.
+
+```json
+{ "name": "Intake", "range": "LAST30_DAYS",
+  "widgets": [
+    { "kind": "NUMBER", "title": "Filed", "width": 3,
+      "source": { "kind": "LEDGER", "triggerId": "<trigger id>", "metric": "FINISHED", "stage": "file" } },
+    { "kind": "NUMBER", "title": "Waiting on a person", "width": 3,
+      "source": { "kind": "LEDGER", "triggerId": "<trigger id>", "statuses": ["WAITING"], "stage": "ask" } },
+    { "kind": "NUMBER", "title": "Slowest tenth", "width": 3,
+      "source": { "kind": "LEDGER", "triggerId": "<trigger id>", "metric": "CYCLE_TIME", "percentile": 90 } },
+    { "kind": "NUMBER", "title": "Cost per filed item", "width": 3,
+      "source": { "kind": "COST_PER_OUTCOME", "triggerId": "<trigger id>", "stage": "file" } },
+    { "kind": "BREAKDOWN", "title": "Where items are now", "width": 6, "chart": "DONUT",
+      "source": { "kind": "LEDGER", "triggerId": "<trigger id>", "groupBy": "stage" } },
+    { "kind": "BREAKDOWN", "title": "Why items were set aside", "width": 6,
+      "source": { "kind": "LEDGER", "triggerId": "<trigger id>", "groupBy": "ignoreReason", "metric": "SET_ASIDE" } },
+    { "kind": "NUMBER", "title": "Time to answer", "width": 3,
+      "source": { "kind": "LEDGER", "triggerId": "<trigger id>", "metric": "ANSWER_TIME", "stage": "ask" } },
+    { "kind": "NUMBER", "title": "Questions left unanswered", "width": 3,
+      "source": { "kind": "LEDGER", "triggerId": "<trigger id>", "metric": "FORMS_UNANSWERED", "stage": "ask" } },
+    { "kind": "TREND", "title": "Finished, by the stage they finished from", "width": 6, "markDeploys": true,
+      "source": { "kind": "LEDGER", "triggerId": "<trigger id>", "metric": "FINISHED", "splitBy": "stage" } },
+    { "kind": "FUNNEL", "title": "Where items stop", "width": 12,
+      "source": { "kind": "LEDGER", "triggerId": "<trigger id>" } },
+    { "kind": "ITEM_LIST", "title": "Waiting for an answer", "width": 12,
+      "source": { "kind": "LEDGER", "triggerId": "<trigger id>", "stage": "ask", "statuses": ["WAITING"],
+                  "fields": ["data.customer.name", "data.amount"], "limit": 10 } }
+  ] }
+```
+
+Preview it with `fruxon dashboards evaluate --file intake.json`.
+
+### Laying it out
+
+Lead with what the user cares about most: headline NUMBER and GOAL
+widgets first (width 3 or 4, or one SCORECARD with `"chart": "TILES"` at 12
+for a strip of them), then BREAKDOWN, TREND, FUNNEL and SCORECARD (6, or 8
+beside a 4), then RECORD_LIST and ITEM_LIST (12). A row is 12 columns. Fewer,
+well-chosen widgets beat many.
+
+## Having a model draft one
+
+`generate` asks a model to draft a dashboard from a sentence. It runs on
+one of the workspace's **own** LLM configs (a Fruxon-hosted provider is
+refused) and shows the model the Application's shape: the types you may
+read, their fields and options, the automations' names. Never a record.
+The draft is checked like a create, and a refused answer goes back to
+the model once with the reason.
+
+```bash
+fruxon llm-providers configs list anthropic -o json        # a published config's id
+fruxon dashboards generate --ask "signed partners this month, and what is stuck" \
+  --llm-config <config> --provider anthropic --model claude-sonnet-5-5 -o json > draft.json
+fruxon dashboards evaluate --file draft.json --application <app>
+fruxon dashboards generate --ask "add a goal of 8 a month" --current draft.json \
+  --llm-config <config> --provider anthropic --model claude-sonnet-5-5 -o json > draft.json
+fruxon dashboards create --file draft.json --application <app>
+```
+
+Without `--save` nothing is stored. Refused twice is
+`400 dashboard_draft_refused`: ask more plainly, or use a stronger model.
+When you are the one driving the CLI, you can usually write the body
+yourself from the reference above; `generate` is for a person who wants
+a first draft without writing JSON.
+
+## Common pitfalls
+
+- **A key in the wrong place is dropped, not refused, by the server.**
+  `"groupby"`, `"type_key"`, or `"chart"` on a NUMBER would vanish
+  silently; the CLI catches these locally and names the right key.
+- **`dashboard_invalid` names the first problem only.** Fix it and
+  preview again; there may be another.
+- **`STALE` after a type change.** Renaming a field or removing an
+  option a widget names makes it STALE everywhere. Evaluate the
+  dashboards after changing a record type.
+- **A GOAL's window is its period**, not the dashboard's range: a
+  monthly goal counts this calendar month whatever `--range` says.
+- **A RECORDS widget ignores the range unless it sets `dateField`.**
+  "Top issues" without one ranks every ticket ever filed; with
+  `"dateField": "createdAt"` it ranks the ones filed in the range.
+- **WORK_COVERED reads zero** until a RECORD_EVENTS widget or row on the
+  same dashboard sets `minutesSaved`.
+- **A ledger `stage` must be one the automation declares.** A stage it no
+  longer has makes the widget `STALE`; a stage on `ADMITTED` or a FUNNEL is
+  refused.
+- **Grouping by `ignoreReason` or `data.<key>` reads the items' content.**
+  In a workspace that protects its data the widget is `FORBIDDEN` for
+  everyone; group by `status` or `stage` there. An ITEM_LIST is
+  `FORBIDDEN` there too: count the items instead.
+- **A finish counts at the stage it finished from.** `FINISHED` with a
+  Done stage (one items land at, such as `filed`) counts nothing: narrow to
+  the process stage before it, or group by `stage` without a metric.
+- **`splitBy` and `stage` don't mix.** A split shows every stage the
+  items moved from; narrow to one stage without a split instead.
+- **No markers is not no deploys.** `markDeploys` needs `revisions:read`;
+  a reader without it gets the trend with no `markers` at all.
+- **AGENT_USAGE needs `executions:read`** and LEDGER sources need
+  `triggers:read`; without them the widget is `FORBIDDEN`, not empty.

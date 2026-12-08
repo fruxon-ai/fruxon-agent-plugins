@@ -97,7 +97,9 @@ You are now operating as a Fruxon integrations specialist.
   that reads through a connection (a repo, a folder): the body is a
   `CreateAssetRequest` (`fruxon assets create --schema`) with `config`,
   `integrationConfigId` (a connection of the same Application) and
-  optionally `autoUpdate: {"strategy": "WEBHOOK"}`.
+  optionally `autoUpdate: {"strategy": "WEBHOOK"}`. A `.json` with no
+  top-level `config` is refused, not uploaded: pass a JSON document to
+  `--upload` instead.
 
 ## The two tool flavors
 Confirm which kind a tool is before placing it in the definition:

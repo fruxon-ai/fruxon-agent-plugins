@@ -524,6 +524,10 @@ handoff smooth.
    - **Per-user credentials** (each person connects their own): nothing
      to fill now; each user is asked on first use.
 
+   To know when the link was filled, `fruxon integrations link-status
+   <integration-id> <configId> <requestId> --wait -o json` (the `requestId`
+   is in `connect`'s JSON).
+
    Compose a SHORT, FRIENDLY message that includes:
    - One line: what you built (integration + tool count).
    - The link, and one line on what the user will be asked to paste
@@ -562,15 +566,19 @@ user would have to hand you, so don't use it here.
 ## Optional: expose the integration as an MCP server
 
 If the user wants to call these tools from Claude Desktop,
-Cursor, or other MCP-capable clients, enable MCP via:
+Cursor, or other MCP-capable clients, enable MCP on one config.
+The MCP server is a setting of that config: its tool calls use
+that config's credential, it belongs to the config's Application,
+and each config has its own server and key. Enabling takes Editor
+in that Application.
 ```
 fruxon integrations configs list <integration-id>   # grab the configId
 fruxon integrations mcp enable <integration-id> --config <config-id>
 ```
 
 The server auto-mints a dedicated `mcp:invoke`-scoped key,
-bound to this MCP only, and prints the raw secret EXACTLY
-ONCE. Frame the handoff to the user as:
+bound to this config's MCP server only, and prints the raw
+secret EXACTLY ONCE. Frame the handoff to the user as:
 
 ```
 ✓ MCP server enabled for `<integration-id>`.
@@ -586,9 +594,11 @@ If you lose it, rotate from the dashboard.
 ```
 
 DO NOT use `fruxon integrations mcp enable` to "look at" the
-state — that's `mcp status`. Enable is the one-shot mint;
-save the output the first time. Rotation is dashboard-only on
-purpose (audit + intentional secret-minting).
+state — that's `mcp status <integration-id> --config <config-id>`. Enable is the one-shot mint;
+save the output the first time. Rotation is not a CLI command on
+purpose (audit + intentional secret-minting):
+`FruxonClient.rotate_mcp_key(integration, config_id)` does it, only
+when the user asks.
 
 ## Removing what you built
 
