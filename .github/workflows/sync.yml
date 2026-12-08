@@ -5,6 +5,13 @@ name: Sync skills
 # dispatch right after it publishes, so the plugin follows the CLI within
 # minutes. The daily run is the fallback for a missed dispatch; run it by
 # hand to sync a specific version.
+#
+# develop needs an approving review (the org ruleset org-pr-review). The skills
+# synced here were reviewed where they are written, in fruxon-sdk, so the sync
+# commits as the fruxon-skills-sync App: the ruleset lets that App skip the
+# review, and it is installed on this repository only, so it can skip it
+# nowhere else. Its key lives in this repository's secrets. The workflow runs
+# on no pull_request event, so a fork's code never runs with it.
 
 on:
   schedule:
@@ -19,8 +26,9 @@ on:
     # Sent by fruxon-sdk's Release workflow with client_payload.version.
     types: [fruxon-released]
 
+# The push uses the App's token, not GITHUB_TOKEN.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: sync
@@ -30,7 +38,19 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
+      - name: App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.SKILLS_SYNC_APP_ID }}
+          private-key: ${{ secrets.SKILLS_SYNC_APP_PRIVATE_KEY }}
+          # Scoped to this repository, contents only.
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
       - uses: actions/checkout@v5
+        with:
+          token: ${{ steps.app-token.outputs.token }}
 
       - uses: actions/setup-python@v6
         with:
@@ -44,14 +64,20 @@ jobs:
         run: python scripts/sync_skills.py $VERSION
 
       - name: Commit if changed
+        env:
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           if git diff --quiet && [ -z "$(git ls-files --others --exclude-standard)" ]; then
             echo "Already up to date."
             exit 0
           fi
           version=$(python -c "import json;print(json.load(open('plugins/fruxon/.claude-plugin/plugin.json'))['version'])")
-          git config user.name 'github-actions[bot]'
-          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          # Commit as the App's bot user, so history says who wrote it.
+          bot="${APP_SLUG}[bot]"
+          bot_id=$(gh api "/users/${bot}" --jq .id)
+          git config user.name "$bot"
+          git config user.email "${bot_id}+${bot}@users.noreply.github.com"
           git add plugins/fruxon
           git commit -m "Sync skills from fruxon $version"
           git push
