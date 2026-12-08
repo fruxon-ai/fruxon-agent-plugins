@@ -10,8 +10,15 @@ name: Sync skills
 # synced here were reviewed where they are written, in fruxon-sdk, so the sync
 # commits as the fruxon-skills-sync App: the ruleset lets that App skip the
 # review, and it is installed on this repository only, so it can skip it
-# nowhere else. Its key lives in this repository's secrets. The workflow runs
-# on no pull_request event, so a fork's code never runs with it.
+# nowhere else.
+#
+# This repository is public, so the App's key is kept as narrow as it goes:
+#  - It is a secret of the skills-sync environment, which only develop may
+#    use: a workflow on any other ref, or one a fork's pull request runs,
+#    cannot read it. This workflow has no pull_request trigger either.
+#  - The App token is made in the last step, only when there is something to
+#    push, and only that step sees it: checkout keeps no credentials, so the
+#    PyPI download and the sync script run with no token of any kind.
 
 on:
   schedule:
@@ -26,7 +33,7 @@ on:
     # Sent by fruxon-sdk's Release workflow with client_payload.version.
     types: [fruxon-released]
 
-# The push uses the App's token, not GITHUB_TOKEN.
+# GITHUB_TOKEN reads; the push uses the App's token.
 permissions:
   contents: read
 
@@ -37,20 +44,11 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
+    environment: skills-sync
     steps:
-      - name: App token
-        id: app-token
-        uses: actions/create-github-app-token@v3
-        with:
-          app-id: ${{ vars.SKILLS_SYNC_APP_ID }}
-          private-key: ${{ secrets.SKILLS_SYNC_APP_PRIVATE_KEY }}
-          # Scoped to this repository, contents only.
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
-
       - uses: actions/checkout@v5
         with:
-          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
 
       - uses: actions/setup-python@v6
         with:
@@ -64,20 +62,39 @@ jobs:
         run: python scripts/sync_skills.py $VERSION
 
       - name: Commit if changed
-        env:
-          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        id: commit
         run: |
           if git diff --quiet && [ -z "$(git ls-files --others --exclude-standard)" ]; then
             echo "Already up to date."
             exit 0
           fi
           version=$(python -c "import json;print(json.load(open('plugins/fruxon/.claude-plugin/plugin.json'))['version'])")
-          # Commit as the App's bot user, so history says who wrote it.
-          bot="${APP_SLUG}[bot]"
-          bot_id=$(gh api "/users/${bot}" --jq .id)
-          git config user.name "$bot"
-          git config user.email "${bot_id}+${bot}@users.noreply.github.com"
+          # Authored as the App's bot user (id from GET /users/fruxon-skills-sync[bot]),
+          # so history says who wrote it.
+          git config user.name 'fruxon-skills-sync[bot]'
+          git config user.email '366553361+fruxon-skills-sync[bot]@users.noreply.github.com'
           git add plugins/fruxon
           git commit -m "Sync skills from fruxon $version"
-          git push
+          echo "push=true" >> "$GITHUB_OUTPUT"
+
+      - name: App token
+        if: steps.commit.outputs.push == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.SKILLS_SYNC_APP_ID }}
+          private-key: ${{ secrets.SKILLS_SYNC_APP_PRIVATE_KEY }}
+          # Scoped to this repository, contents only.
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      - name: Push
+        if: steps.commit.outputs.push == 'true'
+        env:
+          TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          # The token goes on this one command only, never into .git/config.
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            push origin "HEAD:$GITHUB_REF_NAME"
