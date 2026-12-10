@@ -605,6 +605,16 @@ existing meetings" scope.
 }
 ```
 
+**Several events, one trigger.** When the agent should run on more than
+one change to the same thing (a pull request opened, pushed to, marked
+ready for review), do not create a trigger per event: send `eventTypes`
+(a list) in place of `eventType`. The events must share a `subject`;
+`fruxon integrations events github` lists each subject's events and its
+presets, with the `--events` value for each. Mappings and the filter can
+read any field of any event in the set; a field only some of them carry
+is empty on the others. Change the set later with `fruxon triggers update
+<trigger> --events <a>,<b>`, which keeps mappings, filter and bindings.
+
 `fruxon triggers create --file meeting_follow_up.json --application <guid>`.
 The agent then reads the transcript with the Meet tool
 `meet_transcript_read` and the attendees with `meet_participant_list`,
@@ -996,8 +1006,12 @@ Full reference: https://docs.fruxon.com/guides/agents/delegation/
   sub-tasks of its own unless this is on (`nested_spawn_disabled`).
   Nesting stops at **depth 3** (`max_depth`).
 - Needs a **queued** run: a conversation turn, a sandbox session, a
-  schedule or a trigger. A synchronous API `:execute` call runs inline
-  and the spawn tools refuse (`not_queued`).
+  schedule or a trigger, or `fruxon agents draft run <agent> --queued
+  --wait`. A plain `draft run` and an API `:execute` call run inside their
+  request: every spawn call gets an error (`run_not_queued`) and the agent
+  does the work itself, one part at a time, and the run still succeeds.
+  `draft run` warns before such a run, and `fruxon agents check` has a
+  `Sub-tasks` row for an agent nothing starts queued.
 - Sub-tasks can't target a different agent yet.
 
 Tell the agent how to split, e.g. *"Start both investigations in ONE
@@ -1037,6 +1051,24 @@ fruxon integrations configs sandbox entities google_calendar <config> --type eve
 S=$(fruxon agents sandbox open <agent> -o id)
 fruxon agents sandbox turn "$S" --as <participant> --text "Can I book Tuesday morning?"
 ```
+
+**A test answered "Not found in the sandbox world"?** Every sandbox test
+simulates the connections it uses unless they have a sandbox saved, and a
+read of something nobody seeded misses. When the agent should read the real
+service (a scraper fetching public pages, a CRM lookup), route that
+connection for the run instead of seeding it:
+
+```bash
+fruxon agents draft run <agent> --queued --wait --route <connectionId>=READ_THROUGH -p url="https://acme.com"
+fruxon agents sandbox turn "$S" --as <participant> --text "…" --route <connectionId>=READ_THROUGH --wait
+```
+
+`READ_THROUGH` sends calls classified as reads to the real service and
+keeps writes simulated; `LIVE` sends everything with the production
+credentials. Both are real calls that spend the connection's credits. A
+tool your workspace wrote is unclassified, so read-through still simulates
+it: confirm the read with `safeToRepeat` (above). Nothing is saved on the
+connection; `--route` is repeatable, one per connection.
 
 **Seeding exact entities: get the `scope` right.** `sandbox import`
 takes `{"entities": [{entityType, entityId, payload, scope?}]}`. The

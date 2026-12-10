@@ -85,11 +85,12 @@ fruxon integrations configs list / get / update / publish / delete <integration>
 fruxon integrations configs create <integration> --simulated --application <app>  # no credentials yet: sandbox runs answered from a simulated store (configs sandbox schema/generate/import/…)
 fruxon tools list <integration> / create
 fruxon records types list / get / validate / create / update / delete  # an Application's typed tables; validate checks a definition with no request
-fruxon records upsert / list / get / count / sum / delete <type>  # its rows: --create-only, --where 'price<20', --group-by; off in some cells (404)
+fruxon records upsert / list / get / count / sum / delete <type>  # its rows: --create-only, --where 'price<20', --group-by (a DATE field per --interval); off in some cells (404)
 fruxon storage upload -f notes.pdf --application <app> -o link  # a file for a record's fruxon.file field: --set file=<link>; it must be that Application's file
 fruxon records erase-owner <contact-id> --yes      # a PERSON type's rows are per contact: --owner on upsert/list/count/sum
 fruxon records search <type> --query … [--where f=v] [--top-k N]  # a searchable SYNCED type, by meaning; records index status / publish <type> for its index
 fruxon records sync run / status / runs / confirm-deletes / dismiss-deletes <type>  # a SYNCED type's syncs; status shows the open hold, confirm-deletes needs --yes in agent mode
+fruxon records enrichment set / dry-run / start / status <type>  # an agent fills a type's enriched fields; start, reenrich, retry-failed and off need --yes in agent mode
 fruxon assets create/list/get/wait/delete  # the indexed RAG assets an agent's assetConfig attaches; create --file takes an upload or a CreateAssetRequest body (--schema)
 fruxon assets list --application <app> [--ownership application|workspace]  # what an Application may use; every row names its owner
 fruxon assets replace-file <a> --file …  # new contents for an uploaded file, same id: agents using it read the new file
@@ -127,6 +128,7 @@ fruxon metrics list                    # evaluation-metric ids for an LLM judge 
 fruxon triggers list / create / bind / fire  # autonomy: fire agents on schedule/event/webhook (write surface)
 fruxon triggers create --webhook --agent <a> --map email=payload.email  # an outside system POSTs events; its token is issued in the console only (a token cannot mint one)
 fruxon triggers events <t> [--source webhook]  # every attempt to fire it: source, outcome, delivery id, why it fired nothing
+fruxon agents executions list <agent> --fire-attempt <id>  # the runs one fire queued (a FIRED row's id, or fireAttemptId)
 fruxon triggers bind <t> <agent> --acts-for target  # runs act for the person the event names, with their own account
 fruxon triggers preview-shape / test-source <t>  # dry-run a work shape: what each stage sends, what the door lists (--count for how much, startFrom for the first after:, FILTERED for what door.skipWhen drops, and each record as door.projection will store it)
 fruxon applications ledgers <app>      # every automation in an app at once: finished (30d), waiting, open questions, stuck — find which <t> to open

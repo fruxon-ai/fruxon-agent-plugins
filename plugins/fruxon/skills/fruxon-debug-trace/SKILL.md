@@ -550,6 +550,13 @@ A step's output is rarely the mystery. The mystery is the state it read.
   not connected their own account to the agent's connection, so nothing
   ran for them; NOBODY_IN_ROLE means the event named nobody in the role
   (a review requested of a team, not a person). Neither is a failure.
+- **From a fire to its runs.** A FIRED row's `id` is on every run that fire
+  queued: `fruxon agents executions list <agent> --fire-attempt <id>` for
+  each agent in `firedAgentIds`. `triggers fire` prints that id, and a
+  webhook's `202` returns it as `fireAttemptId` beside its `deliveryId`;
+  `triggers events <trigger-id> --delivery <deliveryId>` keeps one
+  delivery's rows (its FIRED row, and a FAILED row per run of it that
+  failed after it was queued).
 - **A ledger automation's state is the item, not memory.** When the run's
   trigger type is `LEDGER_ITEM`, the durable state is the work item the
   sweep claimed — so the question "what did this run know?" is answered by

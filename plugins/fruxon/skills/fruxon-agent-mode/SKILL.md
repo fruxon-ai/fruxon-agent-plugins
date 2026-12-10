@@ -183,6 +183,8 @@ deleting, spending, or messaging anyone. If they say no, leave it.
 | `knowledge-bases review-approve` / `review-reject` | With auto-publish on, an approval reaches agents within minutes. |
 | `knowledge-bases archive` / `delete` / `apply` / `delete-document` / `correct`, `knowledge-bases source sync` / `resume` / `fork` / `delete` | What changes. `delete` and `delete-document` cannot be undone; `archive` is the reversible path for a base. |
 | `records erase-owner` | It erases every record the contact owns of every `PERSON` type in the Application, deleted ones and their history included, for good. Count first: `records count <type> --owner <id>` per `PERSON` type. |
+| `records enrichment start` / `reenrich` / `retry-failed`, `records enrichment set` changing `--read` while it runs | Each runs the agent once per record (the count is the confirm the backend checks). Show the cost of one first: `records enrichment dry-run <type>`. `pause` needs no `--yes`. |
+| `records enrichment off` | Its automation and work history are deleted; enriched values stay. |
 | `records sync confirm-deletes` | It deletes the rows a sync's delete guard held back; the refusal names how many (`heldDeletableNow`). Show them first (`records sync status <type> -o json`, `records list <type> --held`); `records sync dismiss-deletes` keeps them and needs no `--yes`. |
 
 ## Workspaces — one key each, named per command
@@ -444,6 +446,17 @@ record (what the command prints with `-o json`) after `start`:
 {"type":"turn_complete","outcome":"silent"}
 {"type":"stopped"}
 ```
+
+A turn or fire sent with `--route` adds `"sandboxRouting": {"<connectionId>": "READ_THROUGH"}`
+to `sent` (`LIVE` shows as `NONE`, its wire name).
+
+`agents draft run --queued --wait` prints this stream too, not the
+`draft run` one above: the run is queued on a sandbox session (one is opened
+unless `--session` names yours), so it can park on `spawn_subtasks`, `ask`
+or an approval, and is not cut off at the server's request timeout. Its
+`sent` record is `{"status":"accepted","session":…,"agent":…,"baseRevision":…}`,
+plus `draft` for a `--file` run. Without `--wait` the command prints that
+record and returns.
 
 For `fork --send --wait` the `sent` record is the fork (`sessionId`,
 `participantId`, `targetSessionId`, `resendText`, …). `--wait` exits 0 only

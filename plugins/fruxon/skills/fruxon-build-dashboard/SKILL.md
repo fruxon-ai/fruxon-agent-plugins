@@ -134,7 +134,7 @@ fruxon dashboards evaluate <dashboard> --from 2026-11-01 --to 2026-12-01 --appli
 does not move says what it covers instead in `period`: `NOW` (a RECORDS
 source without `dateField`; a LEDGER BREAKDOWN without a `metric`; a
 LEDGER's items as they stand) or
-`THIS_WEEK` / `THIS_MONTH` (a GOAL). Each widget's `status`:
+`TODAY` / `THIS_WEEK` / `THIS_MONTH` (a GOAL). Each widget's `status`:
 
 | Status | Meaning | What to do |
 |--------|---------|------------|
@@ -144,14 +144,16 @@ LEDGER's items as they stand) or
 | `ERROR` | it failed this time | `reason`; evaluate again |
 
 `data` takes one shape per kind. Every number carries a `unit`: `COUNT`,
-`USD`, `HOURS`, `RATIO`, `DURATION_MS` or `CREDITS`.
+`USD`, `HOURS`, `RATIO`, `DURATION_MS` or `CREDITS`. A widget that sums a
+records field (`sumField`) also carries `fieldUnit`, that field's `unit`
+label (`kcal`, `USD`) when it has one, while `unit` stays `COUNT`.
 
 | Kind | `data` |
 |------|--------|
 | NUMBER | `value`, `unit`, `count`, `previous` (the same length of time just before), `series` |
 | BREAKDOWN | `groups[]` (`value`, `label`, `count`, `sum`), `truncated`, `count`, `sum`, `unit` (usage by agent only); a ledger stage's `label` is its display name, a missing data value is `null`, an object or list is `{}`; an agent's `value` is its id and `label` its name |
-| TREND | `bucketMs`, `unit`, `buckets[]` (`from`, `to`, `count`) |
-| GOAL | `count`, `goal`, `period`, `from`, `to` (the week or month, not the dashboard's range) |
+| TREND | `bucketMs`, `unit`, `buckets[]` (`from`, `to`, `count`); over RECORDS with `sumField`, each bucket's `count` is the sum |
+| GOAL | `count`, `goal`, `period`, `from`, `to` (the day, week or month, not the dashboard's range); over RECORDS with `sumField`, `sum` is what the goal is measured against and `count` the records it covers |
 | RECORD_LIST | `fields`, `records[]` (`id`, `key`, `fields`, `masked`), `totalCount` |
 | FUNNEL | `steps[]` (`key`, `label`, `count`); a stage step adds `open`, `finished`, `setAside`, `dead`; a records funnel's first step is `records` and each value step adds `open` (the records holding that value now) |
 | ITEM_LIST | `fields`, `items[]` (`id`, `itemKey`, `label`, `stageId`, `stageLabel`, `status`, `admittedAt`, `fields`), `totalCount` |
@@ -182,9 +184,9 @@ them); it never leaves the row out.
 | `width` | `3`, `4`, `6`, `8`, `9` or `12` columns of a 12-column grid; 8 + 4 and 9 + 3 share a row |
 | `source` | what it reads (not on SCORECARD or TEXT) |
 | `chart` | BREAKDOWN: `BAR` or `DONUT`; SCORECARD: `TILES` draws its rows side by side, a strip of headline numbers in one card |
-| `goal` | GOAL only: `{ "count": 1–1000000, "period": "WEEK" \| "MONTH" }` |
+| `goal` | GOAL only: `{ "count": 1–1000000, "period": "DAY" \| "WEEK" \| "MONTH" }`; with a RECORDS `sumField`, `count` is the sum to reach |
 | `text` | TEXT only, at most 2000 characters |
-| `good` | NUMBER only: `UP` or `DOWN`, which way is better when it is not the obvious one |
+| `good` | NUMBER: `UP` or `DOWN`, which way is better when it is not the obvious one. GOAL: `DOWN` makes the goal a ceiling to stay under (calories a day) |
 | `markDeploys` | TREND only: `true` adds `markers` (each `{ at, agentId, agentName, revision }`), the successful deploys of the Application's agents in the range. Needs `revisions:read`; without it the trend comes back unmarked |
 | `rows` | SCORECARD only, 1–8 of `{ "title", "source", "target"?, "good"? }`; `source` is any a NUMBER reads, `target` in the row's own unit |
 
@@ -194,8 +196,8 @@ them); it never leaves the row out.
 |------|-------|-------|
 | `NUMBER` | one number over the range, beside the period before it | RECORDS, RECORD_EVENTS, LEDGER, AGENT_USAGE, WORK_COVERED, COST_PER_OUTCOME |
 | `BREAKDOWN` | a count or sum per group | RECORDS with `groupBy`, LEDGER with `groupBy`, or AGENT_USAGE with `"groupBy": "agent"` |
-| `TREND` | a count per day across the range (a median, or `percentile`, for CYCLE_TIME and ANSWER_TIME); a LEDGER trend may `splitBy` stage | RECORD_EVENTS, LEDGER, AGENT_USAGE |
-| `GOAL` | progress this week or month toward `goal` | RECORD_EVENTS, LEDGER |
+| `TREND` | a count per day across the range (a median, or `percentile`, for CYCLE_TIME and ANSWER_TIME); a LEDGER trend may `splitBy` stage; over RECORDS, the records per day of a `DATE` field, or their `sumField` summed | RECORDS (with a `DATE` `dateField`), RECORD_EVENTS, LEDGER, AGENT_USAGE |
+| `GOAL` | progress today, this week or this month toward `goal` | RECORDS (with a `DATE` `dateField`), RECORD_EVENTS, LEDGER |
 | `RECORD_LIST` | a short table of records | RECORDS |
 | `FUNNEL` | of the items an automation took in during the range, how many reached each stage (a terminal stage counts the items that landed there), and finished; each stage step also says how many of them are there now `open`, `finished`, `setAside` or `dead`. Or, of the records a RECORDS source counts, how many got as far as each value of a choice field | LEDGER with only `triggerId`, or RECORDS with `field` and `steps`? |
 | `SCORECARD` | headline numbers, each against its target | `rows`, no source |
@@ -207,15 +209,20 @@ them); it never leaves the row out.
 A source takes only the keys listed for it.
 
 - **RECORDS** — the records, as they are now or as of the range.
-  `{ "kind": "RECORDS", "typeKey", "where"?, "groupBy"?, "sumField"?, "orderBy"?, "limit"?, "fields"?, "dateField"?, "field"?, "steps"? }`
+  `{ "kind": "RECORDS", "typeKey", "where"?, "groupBy"?, "sumField"?, "per"?, "divideBy"?, "orderBy"?, "limit"?, "fields"?, "dateField"?, "field"?, "steps"? }`
   - `dateField`: what the range applies to. `"createdAt"` counts or lists only the records created in
     the range; a `DATE` field's key, only the records dated in it. Left out, the widget reads every
     record as it stands now, and the range does not move it. Set `"createdAt"` for what came in over a
     period (new requests, issues this month); leave it out for what stands now (open requests, the backlog).
+    A TREND, a GOAL and `per` read the records' days from a `DATE` field and refuse `createdAt`.
   - `where`: a list of filters, all of which must hold: `field=value`, `!=`, `>`, `>=`, `<`, `<=`, or
     `field:empty` / `field:not_empty`, on the type's field keys.
   - `groupBy`: BREAKDOWN only, and required there.
-  - `sumField`: NUMBER or BREAKDOWN; sums that NUMBER field instead of counting.
+  - `sumField`: NUMBER, BREAKDOWN, TREND or GOAL; sums that NUMBER field instead of counting.
+  - `per`: `DAY` or `WEEK`, NUMBER with `sumField` and a `DATE` `dateField`: the sum's average per day
+    (week). `divideBy` says which days divide: `RECORDED` (default) the days holding a record, so a day
+    nobody logged is no day (a diary); `ALL` every day of the range up to now, so an empty day is a zero
+    (revenue, output). With `RECORDED` and nothing in the range there is no `value`.
   - `orderBy` (`"value desc"`), `limit` (1–25, default 10), `fields` (at most 10): RECORD_LIST only.
   - `field`, `steps`: FUNNEL only, and `field` is required there. `field` is a `CHOICE` field (not
     sensitive); `steps` is 2–10 of its options in funnel order. Left out, the steps are all its options in
@@ -325,6 +332,29 @@ narrow to `file`, and "Where items are now" groups without a metric to show the 
 
 Preview it with `fruxon dashboards evaluate --file intake.json`.
 
+### Example: sums over time (a food diary)
+
+A personal `meal` type with a `date` (`DATE`) and `calories` (`NUMBER`,
+`"unit": "kcal"` on the field, so every widget that sums it says kcal):
+
+```json
+{ "name": "Nutrition", "range": "LAST7_DAYS",
+  "widgets": [
+    { "kind": "GOAL", "title": "Today", "width": 4, "good": "DOWN",
+      "goal": { "count": 2000, "period": "DAY" },
+      "source": { "kind": "RECORDS", "typeKey": "meal", "dateField": "date", "sumField": "calories" } },
+    { "kind": "NUMBER", "title": "A day, on average", "width": 4,
+      "source": { "kind": "RECORDS", "typeKey": "meal", "dateField": "date", "sumField": "calories",
+                  "per": "DAY" } },
+    { "kind": "TREND", "title": "Calories per day", "width": 12,
+      "source": { "kind": "RECORDS", "typeKey": "meal", "dateField": "date", "sumField": "calories" } } ] }
+```
+
+The average divides by the days with a meal logged (`divideBy` left out,
+`RECORDED`): a day nobody logged is not a day of no food. Days are the
+dates the records hold, so the agent that files them should date each
+one in the person's own time zone.
+
 ### Laying it out
 
 Lead with what the user cares about most: headline NUMBER and GOAL
@@ -369,7 +399,8 @@ a first draft without writing JSON.
   option a widget names makes it STALE everywhere. Evaluate the
   dashboards after changing a record type.
 - **A GOAL's window is its period**, not the dashboard's range: a
-  monthly goal counts this calendar month whatever `--range` says.
+  monthly goal counts this calendar month whatever `--range` says, and a
+  `DAY` goal today from UTC midnight.
 - **A RECORDS widget ignores the range unless it sets `dateField`.**
   "Top issues" without one ranks every ticket ever filed; with
   `"dateField": "createdAt"` it ranks the ones filed in the range.
