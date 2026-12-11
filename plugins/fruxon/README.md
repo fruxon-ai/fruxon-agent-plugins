@@ -26,11 +26,15 @@ to install it. Keep the CLI current with `uv tool upgrade fruxon` (or
 
 ## Install
 
-**Claude Code**, inside a session:
+**Claude Code**, from a terminal:
 
+```bash
+claude plugin marketplace add fruxon-ai/fruxon-agent-plugins
+claude plugin install fruxon@fruxon
 ```
-/plugin install fruxon --marketplace fruxon-ai/fruxon-agent-plugins
-```
+
+or inside a session, `/plugin marketplace add fruxon-ai/fruxon-agent-plugins`
+and then `/plugin install fruxon@fruxon`.
 
 **Codex**: install **Fruxon** from the Plugins Directory, or add this
 repository as a marketplace from a terminal and install from there:
@@ -50,6 +54,8 @@ then run `/plugins` inside Codex and pick **Fruxon**.
 | `fruxon-use-integrations` | Wire connected tools (Slack, GitHub, Jira, Drive…) into an agent |
 | `fruxon-create-integration` | Create a new integration with API or Python code tools |
 | `fruxon-debug-trace` | Diagnose a failed or surprising run from its trace |
+| `fruxon-build-dashboard` | Build, read, and change an Application's dashboards |
+| `sandbox-scenarios` | Write and fix the scenario files `fruxon agents sandbox test` runs |
 | `fruxon-agent-mode` | Read the CLI's JSON output, NDJSON streams, exit codes, and error envelopes |
 
 The assistant loads a skill when your request matches it, or you can ask
@@ -73,6 +79,10 @@ hooks, stores nothing and makes no network calls of its own.
   whether it succeeded to the Fruxon API, never argument values, output, or
   your key. Turn it off with `fruxon config set telemetry false` or
   `DO_NOT_TRACK=1`. Details are in the [privacy policy](https://fruxon.com/privacy-policy).
+- **Update check**: at most once a day the CLI asks PyPI
+  (`https://pypi.org/pypi/fruxon/json`) for the latest `fruxon` version, to
+  tell you when an upgrade is out. It sends nothing about you or your
+  workspace. `FRUXON_NO_BANNER=1` or `CI=true` turns it off.
 
 ## Support
 
