@@ -1,0 +1,17 @@
+# Dependabot version updates: weekly, minor and patch grouped into one PR per
+# ecosystem, majors one PR each. The cooldown skips releases younger than a week,
+# so a hijacked release has time to be caught before it is proposed here.
+#
+# The plugins ship no package manifests, so only the workflows' actions are tracked.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 7
+    groups:
+      actions-minor-patch:
+        update-types: ["minor", "patch"]
