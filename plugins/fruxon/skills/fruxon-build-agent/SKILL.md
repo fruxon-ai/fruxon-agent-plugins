@@ -209,7 +209,11 @@ revision from it.
    immutable revision from the draft you pushed, and deletes the draft. It
    refuses local edits you haven't pushed, and answers 409 (exit 13) if the
    draft moved on the server since your pull, so it never publishes over a
-   studio edit. Then `fruxon agents revisions deploy <agent> <N> --yes`
+   studio edit. Those checks read the sidecar in `./.fruxon/agents/`, so
+   they apply only when you publish from the folder you pulled in; from
+   anywhere else it publishes the server draft as it stands (JSON
+   `"source": "server"`), and `--base-revision N` picks one when the agent
+   has drafts on several bases. Then `fruxon agents revisions deploy <agent> <N> --yes`
    puts it live (an agent's first revision is live already).
    `fruxon agents revisions create <agent> --file <agent>.draft.json --deploy`
    does both in one call, but publishes the file with no version check.
@@ -752,6 +756,11 @@ output. An unresolved placeholder is a hard run-time error.
   behind an approval gate, confirmation, repeat guard or pinned
   parameters is refused (the agent must call it directly). In a sandbox
   run those calls go through the simulated configs like any other.
+  A workspace's own code tool (an integration tool whose
+  descriptor is `codeTool`) calls tools the same way, held further
+  to the `calledTools` list on the tool: a call to a tool missing
+  from it is refused. Attach every tool on that list to the agent
+  as well; `fruxon tools get <integration> --tool <tool>` shows it.
 - **Integration tools** (`slack.send_message`, `github.list_commits`)
   go on `definition.tools`. Their `toolKey.integrationId` is the
   integration id (`"slack"`). Credentials are never inline: a tool
@@ -1256,6 +1265,11 @@ semantics.
   `revisions get` with no number (or `--current`), which fetches the live
   revision. Every `revisions get` body leads with `isCurrent` and
   `currentRevision`, so a numbered read says whether it is the live one.
+  On the agent itself, `currentRevision` is the deployed revision, not the
+  newest one: `agents list` / `agents get -o json` also carry it as
+  `deployedRevision` (`null` when none is), and `agents get` adds
+  `latestRevision`. A `latestRevision` above `deployedRevision` is a
+  revision created but not deployed.
 
 ## Server errors at create-time, by message
 The pitfalls above are the ones `draft validate` catches. These arrive

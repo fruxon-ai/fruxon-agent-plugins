@@ -165,14 +165,13 @@ fruxon applications entry-points connect/attach/move/disconnect <app>  # wire a 
 fruxon applications entry-points get <entry-point>  # one doorway; the Application is optional for a claimed address
 fruxon applications entry-points update <app> <ep> --unknown-senders PROVISION  # how this channel treats strangers
 fruxon applications update <app> --unknown-senders PROVISION  # the Application-wide default
-fruxon applications overview get / set <app> --file f.json  # the Overview's pinned record views (≤3) and named outcomes (≤4); set replaces all
 fruxon access-requests list / approve / reject  # senders a REQUEST_ACCESS channel is holding (no answer until approved)
 fruxon integrations configs webhook generate|rotate|apply|inspect|remove <integration> <config>  # the provider webhook (Telegram)
 fruxon environments list / get / create / update / archive  # end-customer environments (slugs runs attribute to)
 fruxon capabilities list / create / update / delete  # consult-routing vocabulary
 fruxon participants bind / roster <p> <agent> + fruxon agents roster <agent>  # consult wiring
 fruxon consult-pins list / create / delete  # deterministic capability→participant overrides
-fruxon dashboards list / get / create / update / evaluate [--file] / generate --application <app>  # widgets over records, automations' work ledgers, runs and spend
+fruxon dashboards list / get / create / update / evaluate [--file] / generate --application <app>  # widgets over records, automations' work ledgers, runs and spend; an Application opens on its dashboards
 fruxon guides list / show <id>         # this catalog — CLI playbooks
 fruxon init [--agent <id>]             # write the Fruxon block into this repo's AGENTS.md (offline)
 fruxon skills list / show / add / create / update / delete / generate <integration>  # an integration's skill templates

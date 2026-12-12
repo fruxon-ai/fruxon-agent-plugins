@@ -491,17 +491,63 @@ handoff smooth.
    tool when the script is fixed and only the data varies.
    Never treat a parameter as code to run.
 
+   **Calling other tools.** The sandbox has no network; a script
+   reaches anything outside it through `call_tool`, by the
+   tool's model-facing name `<integrationId>__<toolId>`, with
+   the tool's parameters as keyword arguments. List every tool
+   the script calls in `calledTools`, as `<integrationId>.<toolId>`:
+   ```json
+   "codeTool": {
+     "code": "from fruxon import call_tool\npage = call_tool(\"scrape_do__fetch\", url=url)\nresult = page",
+     "calledTools": ["scrape_do.fetch"]
+   }
+   ```
+   - A script that mentions `call_tool` must send the list on
+     create, or the create is refused with 400
+     `CALLED_TOOLS_REQUIRED`; the message names the tools found
+     in the code. A script that never mentions it may leave the
+     list out (it is stored as `[]`).
+   - A call whose name is a literal must be on the list (400
+     `CALLED_TOOL_NOT_LISTED`). A call that builds its name at
+     run time isn't checked on save; at run time a tool missing
+     from the list is refused, so list those tools too.
+   - Each entry must be an existing tool, not the tool itself,
+     with no duplicates and at most 32; two code tools may not
+     call each other in a loop (400 `CALLED_TOOLS_INVALID`).
+   - The list only narrows: an agent using this tool must have
+     each listed tool attached too, or the call is refused.
+   - A tool saved before lists existed has none (`null`) and may
+     call any tool its agent has. Add `calledTools` to have its
+     calls checked.
+   - A tool run on its own (`fruxon tools run`) refuses every
+     `call_tool`: it has no agent to resolve the call against.
+     Test it as an agent that has the called tools attached:
+     ```
+     fruxon tools run <integration-id> --tool <tool-id> -p key=value --agent <agent-id>
+     ```
+     It runs your saved draft of the agent (push local edits
+     first), else its current revision, with the agent's
+     connections. The tool itself need not be attached yet.
+     The run is sandboxed: each connection runs as it is set up
+     for tests, and one with no sandbox is simulated. Add `--live`
+     to run every connection live (a write is then real).
+
    **Changing a code tool.** Edit the JSON and update it in
-   place — the same file shape as create, with the whole
-   `descriptor.codeTool` (code, timeoutSeconds, packages,
-   resultType) and `parametersMetadata`:
+   place:
    ```
    fruxon tools update <integration-id> <tool-id> --file ./<tool>.json
    ```
-   It's a wholesale replace, not a patch: a field you leave out
-   is reset. The stored tool decides its kind, so a body with an
-   API descriptor (or none) is refused with 400 — send
-   `descriptor.codeTool`.
+   The CLI merges the file into the current tool (objects merge,
+   lists and values replace, `null` removes a field), so the file
+   need only hold what changes: `descriptor.codeTool.code`, and
+   the whole `calledTools` list when the script calls a new tool.
+   A script that gains a literal call without that tool on the
+   list is refused with `CALLED_TOOL_NOT_LISTED`. `--replace`
+   sends the file as the whole tool instead, and a field it
+   leaves out is reset, except `calledTools` and
+   `strictParameterTypes`, which the server keeps. The stored
+   tool decides its kind: a body with an API descriptor is
+   refused with 400, and so is one with none under `--replace`.
 
 6. **Create each tool.**
    ```

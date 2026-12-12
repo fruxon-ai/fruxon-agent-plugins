@@ -52,8 +52,10 @@ not read comes back `FORBIDDEN` for them while it works for the owner.
    fruxon triggers list -o json                                   # automations: a LEDGER source's triggerId
    ```
 
-   From a type, note each field's `key`, `kind` and `options`. `groupBy`
-   takes a `CHOICE`, `YES_NO` or `TEXT` field; `sumField` a `NUMBER`
+   From a type, note each field's `key`, `kind` and `options`, and its
+   `scope`: a `PERSON` type keeps each person's own records. `groupBy`
+   takes a `CHOICE`, `YES_NO` or `TEXT` field, or `ownerId` on a `PERSON`
+   type; `sumField` a `NUMBER`
    field; a `REACHED` event a `CHOICE` or `YES_NO` field and one of its
    options. A **sensitive** field can never be grouped, summed or
    filtered on.
@@ -121,7 +123,13 @@ fruxon dashboards get <dashboard> --application <app>          # its widgets: ki
 fruxon dashboards evaluate <dashboard> --application <app>      # their numbers, over its own range
 fruxon dashboards evaluate <dashboard> --range LAST90_DAYS --application <app> -o json
 fruxon dashboards evaluate <dashboard> --from 2026-11-01 --to 2026-12-01 --application <app> -o json
+fruxon dashboards evaluate <dashboard> --owner <contact id> --application <app>   # one person's numbers
 ```
+
+`--owner` (a stored dashboard only) narrows every widget over a `PERSON`
+type to that person's records. Below the type's `allRowsRole` such a widget
+is `FORBIDDEN`, unless the contact is your own. Any other widget still
+shows the whole Application, and its result carries `"owner": false`.
 
 `evaluate -o json` answers:
 
@@ -151,10 +159,10 @@ label (`kcal`, `USD`) when it has one, while `unit` stays `COUNT`.
 | Kind | `data` |
 |------|--------|
 | NUMBER | `value`, `unit`, `count`, `previous` (the same length of time just before), `series` |
-| BREAKDOWN | `groups[]` (`value`, `label`, `count`, `sum`), `truncated`, `count`, `sum`, `unit` (usage by agent only); a ledger stage's `label` is its display name, a missing data value is `null`, an object or list is `{}`; an agent's `value` is its id and `label` its name |
+| BREAKDOWN | `groups[]` (`value`, `label`, `count`, `sum`), `truncated`, `count`, `sum`, `unit` (usage by agent only); a ledger stage's `label` is its display name, a missing data value is `null`, an object or list is `{}`; an agent's `value` is its id and `label` its name, and so is a person's by `ownerId` (25 largest) |
 | TREND | `bucketMs`, `unit`, `buckets[]` (`from`, `to`, `count`); over RECORDS with `sumField`, each bucket's `count` is the sum |
 | GOAL | `count`, `goal`, `period`, `from`, `to` (the day, week or month, not the dashboard's range); over RECORDS with `sumField`, `sum` is what the goal is measured against and `count` the records it covers |
-| RECORD_LIST | `fields`, `records[]` (`id`, `key`, `fields`, `masked`), `totalCount` |
+| RECORD_LIST | `fields`, `records[]` (`id`, `key`, `fields`, `masked`), `totalCount`; an `ownerId` column holds the person's name |
 | FUNNEL | `steps[]` (`key`, `label`, `count`); a stage step adds `open`, `finished`, `setAside`, `dead`; a records funnel's first step is `records` and each value step adds `open` (the records holding that value now) |
 | ITEM_LIST | `fields`, `items[]` (`id`, `itemKey`, `label`, `stageId`, `stageLabel`, `status`, `admittedAt`, `fields`), `totalCount` |
 | SCORECARD | `rows[]`, each a NUMBER's result |
@@ -172,6 +180,7 @@ them); it never leaves the row out.
 | `description` | at most 500 |
 | `range` | `LAST7_DAYS`, `LAST30_DAYS` (default), `LAST90_DAYS`, `THIS_WEEK`, `THIS_MONTH` |
 | `isDefault` | the one the console opens; one per Application |
+| `audience` | `APPLICATION` (default) or `OWNER`: a dashboard for each person, over their own rows. Left out on update, merged or `--replace`: unchanged (the server keeps it). See below |
 | `widgets` | at most 12, shown in order |
 
 ### Widget
@@ -217,13 +226,16 @@ A source takes only the keys listed for it.
     A TREND, a GOAL and `per` read the records' days from a `DATE` field and refuse `createdAt`.
   - `where`: a list of filters, all of which must hold: `field=value`, `!=`, `>`, `>=`, `<`, `<=`, or
     `field:empty` / `field:not_empty`, on the type's field keys.
-  - `groupBy`: BREAKDOWN only, and required there.
+  - `groupBy`: BREAKDOWN only, and required there. On a `PERSON` type, `"ownerId"` groups by person, each
+    named. It names people, so a reader below the type's `allRowsRole` gets `FORBIDDEN`, and so does one
+    without originals in a workspace that protects its data. The same holds for `"ownerId"` in `fields`.
   - `sumField`: NUMBER, BREAKDOWN, TREND or GOAL; sums that NUMBER field instead of counting.
   - `per`: `DAY` or `WEEK`, NUMBER with `sumField` and a `DATE` `dateField`: the sum's average per day
     (week). `divideBy` says which days divide: `RECORDED` (default) the days holding a record, so a day
     nobody logged is no day (a diary); `ALL` every day of the range up to now, so an empty day is a zero
     (revenue, output). With `RECORDED` and nothing in the range there is no `value`.
-  - `orderBy` (`"value desc"`), `limit` (1–25, default 10), `fields` (at most 10): RECORD_LIST only.
+  - `orderBy` (`"value desc"`), `limit` (1–25, default 10), `fields` (at most 10; `ownerId` on a `PERSON`
+    type for who each record belongs to): RECORD_LIST only.
   - `field`, `steps`: FUNNEL only, and `field` is required there. `field` is a `CHOICE` field (not
     sensitive); `steps` is 2–10 of its options in funnel order. Left out, the steps are all its options in
     their order, which needs 2 to 10 of them. A record counts at every step up to the furthest it ever
@@ -355,6 +367,30 @@ The average divides by the days with a meal logged (`divideBy` left out,
 dates the records hold, so the agent that files them should date each
 one in the person's own time zone.
 
+### A dashboard for each person (`audience: OWNER`)
+
+An `OWNER` dashboard shows each person their own rows only: a member who
+may read every row picks whose to see, anyone else sees their own. It is
+the one a person can later be sent a link to. Its rules:
+
+- every widget is a TEXT, or reads a **personal** type's `RECORDS` or
+  `RECORD_EVENTS`; a scorecard's rows likewise. Ledger, usage, automation,
+  work-covered and cost sources are the whole Application's and refused;
+- nothing that names someone else: no `"groupBy": "ownerId"`, no `ownerId`
+  in a list's `fields`;
+- a RECORD_LIST names its `fields` (left out, it would show the type's
+  first five, sensitive or not), none of them sensitive; no `markDeploys`;
+- never the default, and at most one per Application
+  (`409 dashboard_owner_exists`).
+
+The CLI checks the shape locally; whether the type is personal and a field
+sensitive is the server's check (`400 dashboard_invalid` names the widget).
+The food diary above is one as it stands:
+
+```bash
+fruxon dashboards create -f nutrition.json --name "My week" --audience OWNER
+```
+
 ### Laying it out
 
 Lead with what the user cares about most: headline NUMBER and GOAL
@@ -420,5 +456,8 @@ a first draft without writing JSON.
   items moved from; narrow to one stage without a split instead.
 - **No markers is not no deploys.** `markDeploys` needs `revisions:read`;
   a reader without it gets the trend with no `markers` at all.
+- **An `OWNER` dashboard can't read an Application type.** A count of
+  every order is nobody's own; build that one as a second, `APPLICATION`
+  dashboard.
 - **AGENT_USAGE needs `executions:read`** and LEDGER sources need
   `triggers:read`; without them the widget is `FORBIDDEN`, not empty.
