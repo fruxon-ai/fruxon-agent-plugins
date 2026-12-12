@@ -31,5 +31,11 @@
     "rag",
     "automation",
     "cli"
-  ]
+  ],
+  "network": {
+    "hosts": [
+      "api.fruxon.com",
+      "pypi.org"
+    ]
+  }
 }
