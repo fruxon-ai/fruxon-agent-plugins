@@ -519,6 +519,18 @@ handoff smooth.
    - A tool saved before lists existed has none (`null`) and may
      call any tool its agent has. Add `calledTools` to have its
      calls checked.
+   - A tool run on its own (`fruxon tools run`) refuses every
+     `call_tool`: it has no agent to resolve the call against.
+     Test it as an agent that has the called tools attached:
+     ```
+     fruxon tools run <integration-id> --tool <tool-id> -p key=value --agent <agent-id>
+     ```
+     It runs your saved draft of the agent (push local edits
+     first), else its current revision, with the agent's
+     connections. The tool itself need not be attached yet.
+     The run is sandboxed: each connection runs as it is set up
+     for tests, and one with no sandbox is simulated. Add `--live`
+     to run every connection live (a write is then real).
 
    **Changing a code tool.** Edit the JSON and update it in
    place:
