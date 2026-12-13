@@ -124,9 +124,10 @@ fruxon dashboards evaluate <dashboard> --application <app>      # their numbers,
 fruxon dashboards evaluate <dashboard> --range LAST90_DAYS --application <app> -o json
 fruxon dashboards evaluate <dashboard> --from 2026-11-01 --to 2026-12-01 --application <app> -o json
 fruxon dashboards evaluate <dashboard> --owner <contact id> --application <app>   # one person's numbers
+fruxon dashboards evaluate -f draft.json --owner <contact id> --application <app> # a draft, as one person
 ```
 
-`--owner` (a stored dashboard only) narrows every widget over a `PERSON`
+`--owner`, on a stored dashboard or a draft, narrows every widget over a `PERSON`
 type to that person's records. Below the type's `allRowsRole` such a widget
 is `FORBIDDEN`, unless the contact is your own. Any other widget still
 shows the whole Application, and its result carries `"owner": false`.
@@ -134,11 +135,13 @@ shows the whole Application, and its result carries `"owner": false`.
 `evaluate -o json` answers:
 
 ```json
-{ "range": "THIS_MONTH", "from": 1764547200000, "to": 1765843200000,
+{ "range": "THIS_MONTH", "from": 1764540000000, "to": 1765843200000,
+  "timeZone": "Asia/Jerusalem",
   "widgets": { "<widget id>": { "status": "OK", "data": { ... } } } }
 ```
 
-`from` / `to` are Unix milliseconds, `to` exclusive. A widget the range
+`from` / `to` are Unix milliseconds, `to` exclusive; `from` is a midnight
+in `timeZone` (left out: UTC). A widget the range
 does not move says what it covers instead in `period`: `NOW` (a RECORDS
 source without `dateField`; a LEDGER BREAKDOWN without a `metric`; a
 LEDGER's items as they stand) or
@@ -181,7 +184,7 @@ them); it never leaves the row out.
 | `range` | `LAST7_DAYS`, `LAST30_DAYS` (default), `LAST90_DAYS`, `THIS_WEEK`, `THIS_MONTH` |
 | `isDefault` | the one the console opens; one per Application |
 | `audience` | `APPLICATION` (default) or `OWNER`: a dashboard for each person, over their own rows. Left out on update, merged or `--replace`: unchanged (the server keeps it). See below |
-| `widgets` | at most 12, shown in order |
+| `widgets` | at most 16, shown in order |
 
 ### Widget
 
@@ -195,7 +198,8 @@ them); it never leaves the row out.
 | `chart` | BREAKDOWN: `BAR` or `DONUT`; SCORECARD: `TILES` draws its rows side by side, a strip of headline numbers in one card |
 | `goal` | GOAL only: `{ "count": 1–1000000, "period": "DAY" \| "WEEK" \| "MONTH" }`; with a RECORDS `sumField`, `count` is the sum to reach |
 | `text` | TEXT only, at most 2000 characters |
-| `good` | NUMBER: `UP` or `DOWN`, which way is better when it is not the obvious one. GOAL: `DOWN` makes the goal a ceiling to stay under (calories a day) |
+| `good` | NUMBER: `UP` or `DOWN`, which way is better when it is not the obvious one. GOAL: `DOWN` makes the goal a ceiling to stay under (calories a day). TREND, only with `target`: `DOWN` makes the target a limit, `UP` a floor |
+| `target` | TREND only: a number above 0, in the trend's own unit (`2000` on calories per day). The console draws it across the bars and colours the days on its wrong side. It is one day's value: over a range of more than 31 days the bars are weeks, and the console names it without drawing it. Give `good` with it: left out, it is `UP`, a floor |
 | `markDeploys` | TREND only: `true` adds `markers` (each `{ at, agentId, agentName, revision }`), the successful deploys of the Application's agents in the range. Needs `revisions:read`; without it the trend comes back unmarked |
 | `rows` | SCORECARD only, 1–8 of `{ "title", "source", "target"?, "good"? }`; `source` is any a NUMBER reads, `target` in the row's own unit |
 
@@ -203,7 +207,7 @@ them); it never leaves the row out.
 
 | Kind | Shows | Reads |
 |------|-------|-------|
-| `NUMBER` | one number over the range, beside the period before it | RECORDS, RECORD_EVENTS, LEDGER, AGENT_USAGE, WORK_COVERED, COST_PER_OUTCOME |
+| `NUMBER` | one number over the range, beside the period before it | RECORDS, RECORD_EVENTS, LEDGER, AGENT_USAGE, AUTOMATIONS, WORK_COVERED, COST_PER_OUTCOME, RATIO |
 | `BREAKDOWN` | a count or sum per group | RECORDS with `groupBy`, LEDGER with `groupBy`, or AGENT_USAGE with `"groupBy": "agent"` |
 | `TREND` | a count per day across the range (a median, or `percentile`, for CYCLE_TIME and ANSWER_TIME); a LEDGER trend may `splitBy` stage; over RECORDS, the records per day of a `DATE` field, or their `sumField` summed | RECORDS (with a `DATE` `dateField`), RECORD_EVENTS, LEDGER, AGENT_USAGE |
 | `GOAL` | progress today, this week or this month toward `goal` | RECORDS (with a `DATE` `dateField`), RECORD_EVENTS, LEDGER |
@@ -218,7 +222,7 @@ them); it never leaves the row out.
 A source takes only the keys listed for it.
 
 - **RECORDS** — the records, as they are now or as of the range.
-  `{ "kind": "RECORDS", "typeKey", "where"?, "groupBy"?, "sumField"?, "per"?, "divideBy"?, "orderBy"?, "limit"?, "fields"?, "dateField"?, "field"?, "steps"? }`
+  `{ "kind": "RECORDS", "typeKey", "where"?, "groupBy"?, "sumField"?, "per"?, "divideBy"?, "dayLimit"?, "orderBy"?, "limit"?, "fields"?, "dateField"?, "field"?, "steps"? }`
   - `dateField`: what the range applies to. `"createdAt"` counts or lists only the records created in
     the range; a `DATE` field's key, only the records dated in it. Left out, the widget reads every
     record as it stands now, and the range does not move it. Set `"createdAt"` for what came in over a
@@ -233,7 +237,14 @@ A source takes only the keys listed for it.
   - `per`: `DAY` or `WEEK`, NUMBER with `sumField` and a `DATE` `dateField`: the sum's average per day
     (week). `divideBy` says which days divide: `RECORDED` (default) the days holding a record, so a day
     nobody logged is no day (a diary); `ALL` every day of the range up to now, so an empty day is a zero
-    (revenue, output). With `RECORDED` and nothing in the range there is no `value`.
+    (revenue, output). Either way only whole days (weeks) count while the range holds one: today, still
+    filling, is left out until it is over. A range that is only today, or whose whole days hold nothing
+    with `RECORDED`, shows today as it stands, so a diary's first day is not blank. With `RECORDED` and
+    nothing at all in the range there is no `value`.
+  - `dayLimit`: 0 or more, with `per: DAY` (no `divideBy`; `sumField` optional): instead of the average,
+    the number of days in the range whose sum (or, with no `sumField`, record count) went **over** it,
+    "days over 2,000 kcal". `previous` and `series` follow. Today counts as soon as it is over; a day
+    nobody logged is not over. Not `limit`, which caps a RECORD_LIST's rows.
   - `orderBy` (`"value desc"`), `limit` (1–25, default 10), `fields` (at most 10; `ownerId` on a `PERSON`
     type for who each record belongs to): RECORD_LIST only.
   - `field`, `steps`: FUNNEL only, and `field` is required there. `field` is a `CHOICE` field (not
@@ -305,6 +316,34 @@ A source takes only the keys listed for it.
 - **COST_PER_OUTCOME** — spend per outcome. NUMBER only.
   `{ "kind": "COST_PER_OUTCOME", "triggerId", "stage"? }` (per finished item; with `stage`, per item finished from there), or
   `{ "kind": "COST_PER_OUTCOME", "typeKey", "event", "field"?, "value"? }` (per record event, as RECORD_EVENTS).
+- **AUTOMATIONS** — every automation of the Application together, so one
+  added later is counted too. `{ "kind": "AUTOMATIONS", "metric" }`:
+  `FINISHED` (in the range), or as they stand now `IN_PROGRESS`, `WAITING`,
+  `NEEDS_ATTENTION` (failed, waiting for someone), `SET_ASIDE`, `FORMS_OPEN`.
+  NUMBER, or a BREAKDOWN with one group per automation.
+- **RATIO** — one figure divided by another over the same range.
+  `{ "kind": "RATIO", "numerator": <source>, "denominator": <source> }`.
+  Each side is a whole NUMBER source (RECORDS, RECORD_EVENTS, LEDGER,
+  AGENT_USAGE or AUTOMATIONS) with its own filters and fields; the RATIO
+  takes no other key. It reads in the numerator's unit per one of the
+  denominator's, and shows nothing when the denominator is 0. NUMBER or a
+  scorecard row only. No side may be a RATIO, COST_PER_OUTCOME or
+  WORK_COVERED, or set `minutesSaved`. On an OWNER dashboard both sides
+  follow the person.
+
+  Protein per calorie, from a `meal` type with `protein` (g) and `calories` (kcal):
+
+  ```json
+  { "kind": "NUMBER", "title": "Protein per kcal", "width": 4,
+    "source": { "kind": "RATIO",
+                "numerator":   { "kind": "RECORDS", "typeKey": "meal", "dateField": "date", "sumField": "protein" },
+                "denominator": { "kind": "RECORDS", "typeKey": "meal", "dateField": "date", "sumField": "calories" } } }
+  ```
+
+  It reads as grams per kcal (0.05, say): there is no constant to scale it
+  by, so title it for what it shows. Runs per meal is
+  `{ "kind": "AGENT_USAGE", "metric": "RUNS" }` over
+  `{ "kind": "RECORD_EVENTS", "typeKey": "meal", "event": "CREATED" }`.
 
 ### Example: a ledger with an ask stage and two ends
 
@@ -358,12 +397,17 @@ A personal `meal` type with a `date` (`DATE`) and `calories` (`NUMBER`,
     { "kind": "NUMBER", "title": "A day, on average", "width": 4,
       "source": { "kind": "RECORDS", "typeKey": "meal", "dateField": "date", "sumField": "calories",
                   "per": "DAY" } },
-    { "kind": "TREND", "title": "Calories per day", "width": 12,
+    { "kind": "NUMBER", "title": "Days over 2,000", "width": 4, "good": "DOWN",
+      "source": { "kind": "RECORDS", "typeKey": "meal", "dateField": "date", "sumField": "calories",
+                  "per": "DAY", "dayLimit": 2000 } },
+    { "kind": "TREND", "title": "Calories per day", "width": 12, "target": 2000, "good": "DOWN",
       "source": { "kind": "RECORDS", "typeKey": "meal", "dateField": "date", "sumField": "calories" } } ] }
 ```
 
 The average divides by the days with a meal logged (`divideBy` left out,
-`RECORDED`): a day nobody logged is not a day of no food. Days are the
+`RECORDED`): a day nobody logged is not a day of no food. Today joins it
+once it is over, so a breakfast logged this morning does not halve it;
+on a diary's first day, today is all it shows. Days are the
 dates the records hold, so the agent that files them should date each
 one in the person's own time zone.
 
@@ -436,7 +480,14 @@ a first draft without writing JSON.
   dashboards after changing a record type.
 - **A GOAL's window is its period**, not the dashboard's range: a
   monthly goal counts this calendar month whatever `--range` says, and a
-  `DAY` goal today from UTC midnight.
+  `DAY` goal today from midnight in the evaluation's time zone.
+- **Days run midnight to midnight in one time zone**: the person's own
+  when the dashboard is evaluated for one (`--owner`, an owner link) and
+  they told an agent theirs (`set_user_timezone`), else the workspace's
+  (Settings → General → Calendar), else UTC. `evaluate -o json` names it
+  in `timeZone`; left out, days are UTC. Before 03:00 in Israel with no
+  workspace zone set, "today" still holds yesterday's evening: ask the
+  user to set the workspace's zone rather than shifting a goal.
 - **A RECORDS widget ignores the range unless it sets `dateField`.**
   "Top issues" without one ranks every ticket ever filed; with
   `"dateField": "createdAt"` it ranks the ones filed in the range.
