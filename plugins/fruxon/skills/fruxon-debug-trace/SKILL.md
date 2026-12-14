@@ -537,7 +537,12 @@ A step's output is rarely the mystery. The mystery is the state it read.
   `triggers list` alone won't tell you: it carries `lastFiredAt` but not
   the schedule. It also says where each binding **delivers** (`delivers
   to` / `bindings[].outputDestination`) — the first place to look when a
-  run COMPLETED but its reply never arrived.
+  run COMPLETED but its reply never arrived. And it lists each binding's
+  **instruction lines** (`lines` / `bindings[].instructionLines`): text
+  added to the run, in its `<automation_instructions>` system block, only
+  when the event matches the line's condition. A run that missed one it
+  should have had: compare the condition with the event's payload; a
+  condition on a field the event lacks never holds, `NOT_EQUALS` included.
 - **No run at all? Ask the trigger first.** `fruxon triggers events
   <trigger-id>` lists every attempt to fire it, with `source` (SCHEDULE /
   MANUAL / INTEGRATION_EVENT / WEBHOOK) and `outcome`. FILTERED names the

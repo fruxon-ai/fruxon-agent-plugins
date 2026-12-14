@@ -85,7 +85,7 @@ fruxon integrations configs list / get / update / publish / delete <integration>
 fruxon integrations configs create <integration> --simulated --application <app>  # no credentials yet: sandbox runs answered from a simulated store (configs sandbox schema/generate/import/…)
 fruxon tools list <integration> / create
 fruxon records types list / get / validate / create / update / delete  # an Application's typed tables; validate checks a definition with no request
-fruxon records upsert / list / get / count / sum / delete <type>  # its rows: --create-only, --where 'price<20', --group-by (a DATE field per --interval); off in some cells (404)
+fruxon records upsert / list / get / count / sum / delete <type>  # its rows: --create-only, --where 'price<20', --group-by (a DATE field per --interval); get --ref TICKET-42 on a numbered type; off in some cells (404)
 fruxon storage upload -f notes.pdf --application <app> -o link  # a file for a record's fruxon.file field: --set file=<link>; it must be that Application's file
 fruxon records erase-owner <contact-id> --yes      # a PERSON type's rows are per contact: --owner on upsert/list/count/sum
 fruxon records search <type> --query … [--where f=v] [--top-k N]  # a searchable SYNCED type, by meaning; records index status / publish <type> for its index

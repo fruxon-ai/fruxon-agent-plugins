@@ -306,6 +306,8 @@ A source takes only the keys listed for it.
   `"groupBy": "agent"`: per agent, runs and failed runs as `count`, spend and credits as `sum` with the
   agent's runs as `count`. An agent's own credits leave out review charges, so they can add up to a little
   less than the Application's `CREDITS` number. Needs `executions:read`.
+  `"agentId"` (not on a BREAKDOWN) narrows it to one of the Application's agents: its runs, spend and
+  credits alone, and a `markDeploys` trend marks only its deploys. `fruxon agents list` gives the ids.
 - **WORK_COVERED** — the human work the agents covered, from the
   `minutesSaved` on the dashboard's RECORD_EVENTS widgets or rows.
   `{ "kind": "WORK_COVERED", "metric"?: "HOURS" | "VALUE_USD" | "ROI" }`.
@@ -316,6 +318,7 @@ A source takes only the keys listed for it.
 - **COST_PER_OUTCOME** — spend per outcome. NUMBER only.
   `{ "kind": "COST_PER_OUTCOME", "triggerId", "stage"? }` (per finished item; with `stage`, per item finished from there), or
   `{ "kind": "COST_PER_OUTCOME", "typeKey", "event", "field"?, "value"? }` (per record event, as RECORD_EVENTS).
+  Either may set `"agentId"`: one agent's spend divided, not the whole Application's.
 - **AUTOMATIONS** — every automation of the Application together, so one
   added later is counted too. `{ "kind": "AUTOMATIONS", "metric" }`:
   `FINISHED` (in the range), or as they stand now `IN_PROGRESS`, `WAITING`,
