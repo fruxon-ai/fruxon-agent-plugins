@@ -39,6 +39,13 @@ You are now operating as a Fruxon integrations specialist.
   answered from a simulated store (seed it with `configs sandbox generate`),
   so the agent can be built and tested before the human connects. Don't collect secrets in chat to put in a patch: credentials are
   entered in the dashboard.
+- `fruxon integrations configs targets <integration> <config>` shows which
+  repositories or projects a config's credential is used on (GitHub, GitLab,
+  Sentry, GCP). `--add owner/repo`, `--remove` and `--set` change the list
+  on the draft; `--all` uses everything the credential reaches; `--available`
+  lists what it reaches. Under a list the agent is told the targets and a
+  call naming another one is refused, so add the repository before blaming
+  the tool. The credential is never sent. Publish afterwards.
 - `fruxon integrations configs retention <integration> <config>` shows how
   long each person's own credential under a config is kept; `--max-age 8h`
   (5 minutes to 30 days), `--end-with-conversation`, `--discard-refresh-token`
@@ -145,6 +152,20 @@ by id. Three pieces, all at the top level of the revision body:
      "tenantConfigId": "<config-GUID>"  // a PUBLISHED tenant config
    }
    ```
+
+   **Two connections of one integration.** Give each slot an `alias`
+   (lowercase letters, digits, `-`, `_`; at most 32 characters; unique
+   within the integration) and bind one of them in
+   `integrationBindings` as the default:
+   ```jsonc
+   { "id": "<GUID-1>", "integrationId": "github", "displayName": "Acme", "tenantConfigId": "<config-1>", "alias": "acme" },
+   { "id": "<GUID-2>", "integrationId": "github", "displayName": "Globex", "tenantConfigId": "<config-2>", "alias": "globex" }
+   ```
+   Every tool of that integration then takes a required `connection`
+   argument and the model names the alias on each call; the system
+   prompt lists the connections and what each is for. A tool that sets
+   `integrationConfigId` is pinned to that slot and takes no
+   `connection` argument. An alias on a single connection does nothing.
 2. **Each integration tool** either sets `integrationConfigId` to a
    slot's `id` (reuse the exact GUID) or omits it and inherits the
    binding below. An integration with exactly one slot is auto-bound by

@@ -1146,6 +1146,20 @@ body (not inside `definition`):
    reference. At save the server checks the tenant config **exists**,
    **matches `integrationId`**, and **has a published revision** —
    otherwise the create is rejected.
+
+   **Two connections of one integration.** Give each slot an `alias`
+   (lowercase letters, digits, `-`, `_`; at most 32 characters; unique
+   within the integration) and bind one of them in
+   `integrationBindings` as the default:
+   ```jsonc
+   { "id": "<GUID-1>", "integrationId": "github", "displayName": "Acme", "tenantConfigId": "<config-1>", "alias": "acme" },
+   { "id": "<GUID-2>", "integrationId": "github", "displayName": "Globex", "tenantConfigId": "<config-2>", "alias": "globex" }
+   ```
+   Every tool of that integration then takes a required `connection`
+   argument and the model names the alias on each call; the system
+   prompt lists the connections and what each is for. A tool that sets
+   `integrationConfigId` is pinned to that slot and takes no
+   `connection` argument. An alias on a single connection does nothing.
 2. **Each integration tool** on `definition.tools` either sets
    `integrationConfigId` to a **slot's `id`** (not the tenant config id),
    or omits the field and inherits the binding from step 3. A revision
