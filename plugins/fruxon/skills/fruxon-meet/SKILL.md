@@ -171,7 +171,7 @@ fruxon environments list / get / create / update / archive  # end-customer envir
 fruxon capabilities list / create / update / delete  # consult-routing vocabulary
 fruxon participants bind / roster <p> <agent> + fruxon agents roster <agent>  # consult wiring
 fruxon consult-pins list / create / delete  # deterministic capability→participant overrides
-fruxon dashboards list / get / create / update / evaluate [--file] / generate --application <app>  # widgets over records, automations' work ledgers, runs and spend; an Application opens on its dashboards
+fruxon dashboards list / get / create / update / evaluate [--file] [--filter] / filter-values / generate --application <app>  # widgets over records, automations' work ledgers, runs and spend; an Application opens on its dashboards
 fruxon guides list / show <id>         # this catalog — CLI playbooks
 fruxon init [--agent <id>]             # write the Fruxon block into this repo's AGENTS.md (offline)
 fruxon skills list / show / add / create / update / delete / generate <integration>  # an integration's skill templates

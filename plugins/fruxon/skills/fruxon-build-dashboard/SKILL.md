@@ -125,12 +125,25 @@ fruxon dashboards evaluate <dashboard> --range LAST90_DAYS --application <app> -
 fruxon dashboards evaluate <dashboard> --from 2026-11-01 --to 2026-12-01 --application <app> -o json
 fruxon dashboards evaluate <dashboard> --owner <contact id> --application <app>   # one person's numbers
 fruxon dashboards evaluate -f draft.json --owner <contact id> --application <app> # a draft, as one person
+fruxon dashboards evaluate <dashboard> --filter stage=Signed --application <app>  # one of its filters set
+fruxon dashboards filter-values <dashboard> stage --application <app>             # what a filter can be set to
 ```
 
 `--owner`, on a stored dashboard or a draft, narrows every widget over a `PERSON`
 type to that person's records. Below the type's `allRowsRole` such a widget
 is `FORBIDDEN`, unless the contact is your own. Any other widget still
 shows the whole Application, and its result carries `"owner": false`.
+
+`--filter field=value` sets one of the filters the dashboard offers (its
+`filters`, below); repeat it for another. Left out, a filter takes its
+default; `--filter field:any` clears the default. The answer's `filters`
+says the value each one was evaluated with. A widget whose records do not
+hold a chosen filter's field still shows everything, and its result names
+the filter in `"unfiltered": ["stage"]`: read that before comparing two
+widgets. `filter-values` lists a filter's values with how many records you
+can read hold each now (a choice field's options, `true` / `false`, or a
+text field's 25 most frequent). A draft (`-f`) is evaluated with its
+filters' defaults and takes no `--filter`.
 
 `evaluate -o json` answers:
 
@@ -184,6 +197,7 @@ them); it never leaves the row out.
 | `range` | `LAST7_DAYS`, `LAST30_DAYS` (default), `LAST90_DAYS`, `THIS_WEEK`, `THIS_MONTH` |
 | `isDefault` | the one the console opens; one per Application |
 | `audience` | `APPLICATION` (default) or `OWNER`: a dashboard for each person, over their own rows. Left out on update, merged or `--replace`: unchanged (the server keeps it). See below |
+| `filters` | at most 3 filters a reader chooses, each `{"field", "label"?, "default"?}`. See below |
 | `widgets` | at most 16, shown in order |
 
 ### Widget
@@ -437,6 +451,42 @@ The food diary above is one as it stands:
 ```bash
 fruxon dashboards create -f nutrition.json --name "My week" --audience OWNER
 ```
+
+### Filters a reader chooses (`filters`)
+
+A dashboard may offer up to three filters, so one dashboard serves every
+repository, stage or customer instead of a copy per value:
+
+```json
+"filters": [
+  { "field": "stage", "label": "Stage", "default": "Signed" },
+  { "field": "repo" }
+]
+```
+
+- `field` is a record field's key: a `CHOICE`, `YES_NO` or `TEXT` field,
+  not sensitive, on at least one type the widgets read, and the same kind
+  on every type that has it. Not a number, date or reference field.
+- `label` (at most 40 characters) names the picker; left out, the field's
+  own label. `default` (text; `"true"` / `"false"` for yes/no) is the value
+  the dashboard opens on; left out, it opens on everything.
+- A chosen value narrows every `RECORDS` and `RECORD_EVENTS` widget whose
+  type holds the field, the change log by the record's value now. Ledger,
+  usage, automation, work-covered and cost widgets are never narrowed.
+  A widget a filter does not reach keeps showing everything and says so
+  (`unfiltered`), so put the fields the dashboard is about on its types
+  rather than filtering half of it.
+- A widget's own `where` plus the filters that reach its type is at most
+  10 clauses.
+- On update, `filters` left out keeps the stored ones; `"filters": []`
+  removes them.
+- A shared link's reader is offered only yes/no fields and choices held to
+  their options, never a text filter.
+
+The CLI checks the shape locally (keys, count, lengths, a field named
+twice); whether the field exists and fits is the server's check
+(`400 dashboard_invalid`, `filters[0]: …`). Preview with `evaluate -f`:
+the draft runs with each filter's `default`.
 
 ### Laying it out
 
