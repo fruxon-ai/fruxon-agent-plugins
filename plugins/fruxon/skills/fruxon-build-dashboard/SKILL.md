@@ -54,8 +54,8 @@ not read comes back `FORBIDDEN` for them while it works for the owner.
 
    From a type, note each field's `key`, `kind` and `options`, and its
    `scope`: a `PERSON` type keeps each person's own records. `groupBy`
-   takes a `CHOICE`, `YES_NO` or `TEXT` field, or `ownerId` on a `PERSON`
-   type; `sumField` a `NUMBER`
+   takes a `CHOICE`, `MULTI_CHOICE`, `YES_NO` or `TEXT` field, a reference
+   to contacts, or `ownerId` on a `PERSON` type; `sumField` a `NUMBER`
    field; a `REACHED` event a `CHOICE` or `YES_NO` field and one of its
    options. A **sensitive** field can never be grouped, summed or
    filtered on.
@@ -223,8 +223,8 @@ them); it never leaves the row out.
 |------|-------|-------|
 | `NUMBER` | one number over the range, beside the period before it | RECORDS, RECORD_EVENTS, LEDGER, AGENT_USAGE, AUTOMATIONS, WORK_COVERED, COST_PER_OUTCOME, RATIO |
 | `BREAKDOWN` | a count or sum per group | RECORDS with `groupBy`, LEDGER with `groupBy`, or AGENT_USAGE with `"groupBy": "agent"` |
-| `TREND` | a count per day across the range (a median, or `percentile`, for CYCLE_TIME and ANSWER_TIME); a LEDGER trend may `splitBy` stage; over RECORDS, the records per day of a `DATE` field, or their `sumField` summed | RECORDS (with a `DATE` `dateField`), RECORD_EVENTS, LEDGER, AGENT_USAGE |
-| `GOAL` | progress today, this week or this month toward `goal` | RECORDS (with a `DATE` `dateField`), RECORD_EVENTS, LEDGER |
+| `TREND` | a count per day across the range (a median, or `percentile`, for CYCLE_TIME and ANSWER_TIME); a LEDGER trend may `splitBy` stage; over RECORDS, the records per day of a `DATE` or `DATE_TIME` field, or their `sumField` summed | RECORDS (with a `DATE` or `DATE_TIME` `dateField`), RECORD_EVENTS, LEDGER, AGENT_USAGE |
+| `GOAL` | progress today, this week or this month toward `goal` | RECORDS (with a `DATE` or `DATE_TIME` `dateField`), RECORD_EVENTS, LEDGER |
 | `RECORD_LIST` | a short table of records | RECORDS |
 | `FUNNEL` | of the items an automation took in during the range, how many reached each stage (a terminal stage counts the items that landed there), and finished; each stage step also says how many of them are there now `open`, `finished`, `setAside` or `dead`. Or, of the records a RECORDS source counts, how many got as far as each value of a choice field | LEDGER with only `triggerId`, or RECORDS with `field` and `steps`? |
 | `SCORECARD` | headline numbers, each against its target | `rows`, no source |
@@ -238,17 +238,24 @@ A source takes only the keys listed for it.
 - **RECORDS** — the records, as they are now or as of the range.
   `{ "kind": "RECORDS", "typeKey", "where"?, "groupBy"?, "sumField"?, "per"?, "divideBy"?, "dayLimit"?, "orderBy"?, "limit"?, "fields"?, "dateField"?, "field"?, "steps"? }`
   - `dateField`: what the range applies to. `"createdAt"` counts or lists only the records created in
-    the range; a `DATE` field's key, only the records dated in it. Left out, the widget reads every
+    the range; a `DATE` or `DATE_TIME` field's key, only the records dated in it. Left out, the widget reads every
     record as it stands now, and the range does not move it. Set `"createdAt"` for what came in over a
     period (new requests, issues this month); leave it out for what stands now (open requests, the backlog).
-    A TREND, a GOAL and `per` read the records' days from a `DATE` field and refuse `createdAt`.
+    A TREND, a GOAL and `per` read the records' days from a `DATE` or `DATE_TIME` field and refuse `createdAt`.
+    A `DATE_TIME` falls on the day it is in the zone the dashboard counts its days in: the person's when it
+    is evaluated for one person, else the workspace's.
   - `where`: a list of filters, all of which must hold: `field=value`, `!=`, `>`, `>=`, `<`, `<=`, or
-    `field:empty` / `field:not_empty`, on the type's field keys.
-  - `groupBy`: BREAKDOWN only, and required there. On a `PERSON` type, `"ownerId"` groups by person, each
+    `field:empty` / `field:not_empty`, on the type's field keys. A `DATE` or `DATE_TIME` field also takes
+    a day counted from today, read each time the widget is: `due<today` (late), `opened<today-60`,
+    `due<=today+14`. Use it rather than a fixed date, which is right only on the day it is written.
+  - `groupBy`: BREAKDOWN only, and required there. A reference to contacts names each contact. A record of a
+    `MULTI_CHOICE` field, or of a list of contacts, is in the group of each value it holds, so the groups can
+    add up to more than the records (`overlapping` in the result): give it no `"chart": "DONUT"`, which is
+    refused. On a `PERSON` type, `"ownerId"` groups by person, each
     named. It names people, so a reader below the type's `allRowsRole` gets `FORBIDDEN`, and so does one
     without originals in a workspace that protects its data. The same holds for `"ownerId"` in `fields`.
   - `sumField`: NUMBER, BREAKDOWN, TREND or GOAL; sums that NUMBER field instead of counting.
-  - `per`: `DAY` or `WEEK`, NUMBER with `sumField` and a `DATE` `dateField`: the sum's average per day
+  - `per`: `DAY` or `WEEK`, NUMBER with `sumField` and a `DATE` or `DATE_TIME` `dateField`: the sum's average per day
     (week). `divideBy` says which days divide: `RECORDED` (default) the days holding a record, so a day
     nobody logged is no day (a diary); `ALL` every day of the range up to now, so an empty day is a zero
     (revenue, output). Either way only whole days (weeks) count while the range holds one: today, still

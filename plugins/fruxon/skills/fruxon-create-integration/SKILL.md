@@ -295,8 +295,10 @@ handoff smooth.
        gets a token with the client ID and secret whenever a tool
        runs; there is no account to connect, no credential link,
        and every person using the agent acts as the app. For
-       server-to-server APIs. Needs `token_url`, `client_id` and
-       `client_secret`, and is application level only.
+       server-to-server APIs. Needs `token_url`, `client_id`,
+       `client_secret` and at least one host in
+       `configMetadata.allowedToolHosts` (below), and is
+       application level only.
    - `token_url`, `authorization_url` — https only.
    - `client_id`; `client_secret` — returned masked (`••••••••`)
      on every read, and sending the mask back keeps it.
@@ -320,8 +322,35 @@ handoff smooth.
    `update`) themselves. Never run it with the placeholder: it
    would be saved as the secret.
 
+   **`allowedToolHosts` says where the app's own token may go.**
+   It sits on `configMetadata`, beside `authMetadata`:
+   ```json
+   "configMetadata": {
+     "allowedToolHosts": ["api.acme.example"],
+     "authMetadata": [ { "id": "acme_m2m", … } ]
+   }
+   ```
+   - A `client_credentials` method can't be saved without one.
+     List the host of every API and MCP server the tools call,
+     and of `testPath`. A host the tools reach through `baseUrl`
+     has to be listed too: a config's address doesn't count.
+   - An entry is a host (`api.acme.example`) or a wildcard
+     (`*.acme.example`, which leaves out `acme.example` itself),
+     never a URL, a path or a port.
+   - List only hosts the user named or the API's own docs give:
+     every one of them receives the app's token.
+   - Adding a host later, or switching a saved method to
+     `client_credentials`, needs the client secret again. The
+     mask is refused, so hand that edit to the user (Edit
+     integration → Network → Allowed hosts). Removing a host
+     needs nothing.
+   - A tool that fails because the integration "signs in with
+     its app's own token" was called on a host that isn't
+     listed. Correct the address if it's wrong; otherwise ask
+     the user to add the host.
+
    Auth0 machine-to-machine app (the API's identifier goes in
-   `audience`):
+   `audience`, its host in `allowedToolHosts`):
    ```json
    {
      "id": "acme_m2m",
@@ -341,7 +370,8 @@ handoff smooth.
    ```
 
    Entra app registration calling Microsoft Graph with
-   application permissions (one `.default` scope):
+   application permissions (one `.default` scope;
+   `"allowedToolHosts": ["graph.microsoft.com"]`):
    ```json
    {
      "id": "graph_app",
@@ -452,6 +482,56 @@ handoff smooth.
    `resultType` is one of `JSON`, `STRING`, `BOOLEAN`,
    `INTEGER`, `TOOL`. There is no `JSON_ARRAY` /
    `JSON_OBJECT` — `JSON` covers both.
+
+   Optional `apiTool` fields, for APIs the basics don't cover
+   (the server checks them on create and update and answers 400
+   `API_TOOL_DESCRIPTOR_INVALID` naming the field):
+   - `httpMethod` is `GET`, `POST`, `PUT`, `PATCH`, `DELETE`,
+     `HEAD` or `OPTIONS`. A `DELETE` sends a body only when the
+     descriptor declares one.
+   - `body` + `bodyContentType`: in a JSON body, how a value
+     goes in depends on the quotes around its placeholder.
+     Inside a string (`"title": "{{title}}"`) it is escaped and
+     sent as text; use this for text. Unquoted
+     (`"limit": {{limit}}`) it is inserted as JSON and must be
+     exactly one JSON value: a number, `true`, `false`, `null`,
+     a quoted string, an object or an array. Any other content
+     type (`text/plain`, `application/xml`) takes the value as
+     text, and a placeholder the caller leaves out becomes
+     empty.
+   - `repeatedQueryParameters`: names from `queryParameters`
+     that go out once per element when their value is a JSON
+     array. `"ids": "{{ids}}"` with `ids` = `["1","2"]` is sent
+     as `ids=1&ids=2`. Give the parameter an array type.
+   - `saveResponseAsFile: true` for an endpoint that answers
+     with a file (an export, a PDF, an image). The tool returns
+     `{file_link, file_name, content_type, size_bytes}` and the
+     agent passes `file_link` on. Not with
+     `resultTransformExpression` or `pagination`.
+   - `pagination`: the tool then returns
+     `{data, next_cursor, has_more}` and the model passes
+     `next_cursor` back in the parameter you wired to the
+     request. Set exactly one mode. Paths are segments
+     separated by `/`:
+     ```json
+     "pagination": { "cursorPath": "meta/next_cursor", "hasMorePath": "meta/has_more" }
+     ```
+     ```json
+     "pagination": { "offset": {
+       "offsetParamName": "start_at", "pageSizeParamName": "max_results",
+       "totalPath": "total" } }
+     ```
+     ```json
+     "pagination": { "linkHeader": { "rel": "next", "cursorParam": null, "cursorQueryParam": "page" } }
+     ```
+     In offset mode `isPageNumber: true` counts 1-based pages.
+     An API that reports no total takes `itemsPath` in place of
+     `totalPath` (the page's array; `""` when the response is
+     the array): a page as long as the page size has another
+     after it. Both parameter names must be declared in
+     `parametersMetadata`.
+   - A response over 4 MB fails the call; expose a filter or a
+     page size so the agent can ask for less.
 
    **Code tool** (Python, sandboxed):
    ```json
